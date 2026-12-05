@@ -1,0 +1,13 @@
+#!/bin/sh
+# AppImage entry point.
+#
+# The app runs on the host Python on purpose: it only needs /proc and Discord's Unix socket,
+# and bundling an interpreter would add tens of megabytes for nothing.
+set -eu
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "bloodborne-presence: python3 is required (it ships with every desktop Linux)" >&2
+  exit 1
+fi
+
+exec python3 "${APPDIR}/app/bloodborne_presence.py" "$@"

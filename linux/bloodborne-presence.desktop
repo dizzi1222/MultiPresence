@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Bloodborne Presence
+Comment=Discord Rich Presence for Bloodborne (bbport, Linux)
+Exec=bloodborne-presence
+Icon=bloodborne-presence
+Terminal=false
+Categories=Utility;Game;
+Keywords=Discord;Bloodborne;bbport;

@@ -275,3 +275,6 @@ __pycache__/
 .bin/
 # Local publish output (see build-and-deploy.ps1)
 /dist/
+
+# Linux edition build output
+linux/dist/
