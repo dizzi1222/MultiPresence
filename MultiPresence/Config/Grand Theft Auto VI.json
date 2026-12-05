@@ -1,0 +1,19 @@
+{
+    "AppId": "1543790165286387713",
+    "Games": {
+        "Grand Theft Auto VI": {
+            "Default": {
+                "Details": "Grand Theft Auto VI",
+                "State": "{state}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/2c4f8b5e3a1f4e8b9c6d7e0f1a2b3c4d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/3f5e8b5e3a1f4e8b9c6d7e0f1a2b3c4d.png",
+                "LargeAssetText": "Grand Theft Auto VI",
+                "SmallAssetText": "Grand Theft Auto VI",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            }
+        }
+    }
+}

@@ -27,6 +27,7 @@ internal static class GameIntegrationRegistry
             ["Disney Dreamlight Valley"] = DDV.DoAction,
             ["DmC Devil May Cry"] = DMC.DoAction,
             ["Elden Ring"] = Sync(ER.DoAction),
+            ["Grand Theft Auto VI"] = Sync(GTA6.DoAction),
             ["Final Fantasy VII Rebirth"] = Sync(FFVIIRB.DoAction),
             ["Final Fantasy VII Remake"] = Sync(FFVIIR.DoAction),
             ["Final Fantasy X"] = FFX.DoAction,

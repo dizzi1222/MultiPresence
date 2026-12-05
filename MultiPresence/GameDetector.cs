@@ -74,6 +74,7 @@ public static partial class GameDetector
         ("SONIC_GENERATIONS", "Sonic Generations"),
         ("sekiro", "Sekiro"),
         ("bb-probe", "Bloodborne"),
+        ("game_scarlett_master", "Grand Theft Auto VI"),
         ("SB-Win64-Shipping", "Stellar Blade"),
         ("TemtemSwarm", "Temtem: Swarm"),
         ("isaac-ng", "The Binding of Isaac: Rebirth"),
