@@ -1,5 +1,6 @@
 using MultiPresence.Infrastructure;
 using System.Diagnostics;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace MultiPresence;
@@ -166,6 +167,27 @@ public static partial class GameDetector
                 return new DetectedGame("Elden Ring", "eldenring", eldenRing.Id);
             }
 
+            // GTA VI via VIctory-xmem: runs as wine64-preloader (renamed to "main")
+            // with command line containing "game_scarlett_master.exe"
+            foreach (var process in allProcesses)
+            {
+                try
+                {
+                    if (!process.HasExited && process.MainModule?.FileName?.EndsWith("wine64-preloader", StringComparison.OrdinalIgnoreCase) == true)
+                    {
+                        var cmdline = GetCommandLine(process);
+                        if (!string.IsNullOrEmpty(cmdline) && cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Id);
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore processes we can't inspect
+                }
+            }
+
             return null;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException and not StackOverflowException)
@@ -285,6 +307,35 @@ public static partial class GameDetector
         try
         {
             return process.MainWindowTitle;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    /// Reads the command line of a Linux process from /proc/<pid>/cmdline.
+    /// Returns empty string if unavailable.
+    /// </summary>
+    private static string GetCommandLine(Process process)
+    {
+        try
+        {
+            var path = $"/proc/{process.Id}/cmdline";
+            if (!File.Exists(path))
+            {
+                return string.Empty;
+            }
+
+            var bytes = File.ReadAllBytes(path);
+            if (bytes.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            // /proc/<pid>/cmdline uses null bytes as separators
+            return string.Join(" ", Encoding.UTF8.GetString(bytes).Split('\0', StringSplitOptions.RemoveEmptyEntries));
         }
         catch
         {
