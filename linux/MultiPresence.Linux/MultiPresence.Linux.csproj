@@ -18,7 +18,7 @@
     <LangVersion>13.0</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);MULTIPRESENCE_LINUX</DefineConstants>
-    <Version>1.2.0</Version>
+    <Version>1.2.1</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- See ../../MultiPresence/MultiPresence.csproj: the readers are 'async' without awaiting. -->
     <NoWarn>$(NoWarn);CS1998</NoWarn>
@@ -26,7 +26,7 @@
 
   <ItemGroup>
     <!-- Shared with the Windows build -->
-    <Compile Include="../../MultiPresence/Presence/**/*.cs" Exclude="../../MultiPresence/Presence/BB.cs" LinkBase="Shared/Presence" />
+    <Compile Include="../../MultiPresence/Presence/**/*.cs" Exclude="../../MultiPresence/Presence/BB.cs;../../MultiPresence/Presence/GTA6.cs" LinkBase="Shared/Presence" />
     <Compile Include="../../MultiPresence/Models/**/*.cs" LinkBase="Shared/Models" />
     <Compile Include="../../MultiPresence/Runtime/BlacklistStore.cs" LinkBase="Shared/Runtime" />
     <Compile Include="../../MultiPresence/Runtime/GameIntegrationRegistry.cs" LinkBase="Shared/Runtime" />
