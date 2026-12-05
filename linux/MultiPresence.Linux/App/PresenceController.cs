@@ -2,6 +2,9 @@ using DiscordRPC;
 using MultiPresence.Infrastructure;
 using MultiPresence.Platform;
 using MultiPresence.Runtime;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
 using static MultiPresence.App.Strings;
 
 namespace MultiPresence.App;
@@ -29,22 +32,100 @@ internal sealed class PresenceController : IDisposable
 
     public void Start() => Task.Run(RunAsync);
 
-    /// <summary>What GameDetector finds, plus the bbport launcher before the game itself starts.</summary>
+    /// <summary>Linux-native detection: GTA VI (VIctory xmem) + Bloodborne (bbport).</summary>
     internal static DetectedGame? Detect()
     {
+        // Invalidate cache to get fresh process list
+        ProcFs.Invalidate();
+        Console.WriteLine($"[DEBUG] Detect() called, snapshot size={ProcFs.Snapshot().Count}");
+        
+        // GTA VI via VIctory-xmem: the actual game process has Name="victory" (from argv[0] = victory.exe)
+        // with command line containing BOTH "victory.exe" AND "game_scarlett_master.exe"
+        // The parent systemd-inhibit also has victory.exe in cmdline but its name is "systemd-inhibit"
+        foreach (var process in ProcFs.Snapshot())
+        {
+            try
+            {
+                var cmdline = GetCommandLine(process.Pid);
+                if (!string.IsNullOrEmpty(cmdline) &&
+                    cmdline.Contains("victory.exe", StringComparison.OrdinalIgnoreCase) &&
+                    cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase) &&
+                    process.Name.Equals("victory", StringComparison.OrdinalIgnoreCase))
+                {
+                    Console.WriteLine($"[DEBUG] Detected GTA VI: pid={process.Pid}, name='{process.Name}'");
+                    return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Pid);
+                }
+            }
+            catch
+            {
+                // ignore processes we can't inspect
+            }
+        }
+
+        // Bloodborne on Linux (bbport): launcher is python3 running bbport_launcher.py
+        foreach (var process in ProcFs.Snapshot())
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(process.Name) &&
+                    process.Name.Equals("python3", StringComparison.OrdinalIgnoreCase))
+                {
+                    var cmdline = GetCommandLine(process.Pid);
+                    if (!string.IsNullOrEmpty(cmdline) &&
+                        cmdline.Contains("bbport_launcher", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return new DetectedGame("Bloodborne", "bb-probe", process.Pid);
+                    }
+                }
+            }
+            catch
+            {
+                // ignore processes we can't inspect
+            }
+        }
+
+        // Fallback to shared GameDetector for other games
         var detected = GameDetector.Detect();
         if (detected is not null)
         {
             return detected;
         }
 
+        // Fallback: Bloodborne via ProcFs alias (bb-probe)
         var launcher = ProcFs.Snapshot().FirstOrDefault(static process => process.Matches(ProcFs.BbportAlias));
         return launcher is null ? null : new DetectedGame("Bloodborne", launcher.Name, launcher.Pid);
     }
 
+    /// <summary>Reads the command line of a Linux process from /proc/<pid>/cmdline.</summary>
+    private static string GetCommandLine(int pid)
+    {
+        try
+        {
+            var path = $"/proc/{pid}/cmdline";
+            if (!File.Exists(path))
+            {
+                return string.Empty;
+            }
+
+            var bytes = File.ReadAllBytes(path);
+            if (bytes.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            return string.Join(" ", Encoding.UTF8.GetString(bytes).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     internal async Task TickAsync()
     {
+        Console.WriteLine($"[DEBUG] TickAsync called");
         var detected = Detect();
+        Console.WriteLine($"[DEBUG] Detect returned: {detected?.GameName ?? "null"}");
         Update(detected);
         if (detected is null)
         {

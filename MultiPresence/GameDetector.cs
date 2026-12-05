@@ -102,6 +102,48 @@ public static partial class GameDetector
         try
         {
             allProcesses = Process.GetProcesses();
+
+            // GTA VI via VIctory-xmem: runs as "main" (wine64-preloader renamed by systemd)
+            // with command line containing "game_scarlett_master.exe"
+            foreach (var process in allProcesses)
+            {
+                try
+                {
+                    if (!process.HasExited && process.MainModule?.FileName?.EndsWith("wine64-preloader", StringComparison.OrdinalIgnoreCase) == true)
+                    {
+                        var cmdline = GetCommandLine(process);
+                        if (!string.IsNullOrEmpty(cmdline) && cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Id);
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore processes we can't inspect
+                }
+            }
+
+            // Bloodborne on Linux (bbport): launcher is bbport_launcher.py, game is bb-probe
+            foreach (var process in allProcesses)
+            {
+                try
+                {
+                    if (!process.HasExited && process.ProcessName.Equals("python3", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var cmdline = GetCommandLine(process);
+                        if (!string.IsNullOrEmpty(cmdline) && cmdline.Contains("bbport_launcher", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new DetectedGame("Bloodborne", "bb-probe", process.Id);
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore processes we can't inspect
+                }
+            }
+
             var processes = allProcesses
                 .GroupBy(static process => SafeProcessName(process), StringComparer.OrdinalIgnoreCase)
                 .Where(static group => !string.IsNullOrWhiteSpace(group.Key))
@@ -165,27 +207,6 @@ public static partial class GameDetector
                 !processes.ContainsKey("EasyAntiCheat_EOS"))
             {
                 return new DetectedGame("Elden Ring", "eldenring", eldenRing.Id);
-            }
-
-            // GTA VI via VIctory-xmem: runs as wine64-preloader (renamed to "main")
-            // with command line containing "game_scarlett_master.exe"
-            foreach (var process in allProcesses)
-            {
-                try
-                {
-                    if (!process.HasExited && process.MainModule?.FileName?.EndsWith("wine64-preloader", StringComparison.OrdinalIgnoreCase) == true)
-                    {
-                        var cmdline = GetCommandLine(process);
-                        if (!string.IsNullOrEmpty(cmdline) && cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase))
-                        {
-                            return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Id);
-                        }
-                    }
-                }
-                catch
-                {
-                    // ignore processes we can't inspect
-                }
             }
 
             return null;
