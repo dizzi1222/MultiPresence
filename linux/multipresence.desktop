@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MultiPresence
+Comment=Discord Rich Presence for your games on Linux
+Exec=MultiPresence
+Icon=multipresence
+Categories=Game;Utility;
+Terminal=false
+StartupWMClass=MultiPresence

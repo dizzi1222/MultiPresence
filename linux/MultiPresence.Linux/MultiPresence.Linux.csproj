@@ -1,0 +1,66 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Linux edition of MultiPresence.
+
+       The game integrations are the Windows sources, compiled unchanged: games run under
+       Proton/Wine as the same Windows binaries, so module offsets and signatures still apply.
+       Platform/ replaces what Windows provided (processes, memory access, window titles) and
+       App/ replaces the WinForms tray with an Avalonia window and tray icon. -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <AssemblyName>MultiPresence</AssemblyName>
+    <RootNamespace>MultiPresence</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>13.0</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);MULTIPRESENCE_LINUX</DefineConstants>
+    <Version>1.0.0</Version>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- See ../../MultiPresence/MultiPresence.csproj: the readers are 'async' without awaiting. -->
+    <NoWarn>$(NoWarn);CS1998</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Shared with the Windows build -->
+    <Compile Include="../../MultiPresence/Presence/**/*.cs" Exclude="../../MultiPresence/Presence/BB.cs" LinkBase="Shared/Presence" />
+    <Compile Include="../../MultiPresence/Models/**/*.cs" LinkBase="Shared/Models" />
+    <Compile Include="../../MultiPresence/Runtime/BlacklistStore.cs" LinkBase="Shared/Runtime" />
+    <Compile Include="../../MultiPresence/Runtime/GameIntegrationRegistry.cs" LinkBase="Shared/Runtime" />
+    <Compile Include="../../MultiPresence/Runtime/PresenceRuntime.cs" LinkBase="Shared/Runtime" />
+    <Compile Include="../../MultiPresence/Runtime/ProcessMonitor.cs" LinkBase="Shared/Runtime" />
+    <Compile Include="../../MultiPresence/Infrastructure/AppLog.cs" LinkBase="Shared/Infrastructure" />
+    <Compile Include="../../MultiPresence/Infrastructure/ConfigurationDefaults.cs" LinkBase="Shared/Infrastructure" />
+    <Compile Include="../../MultiPresence/DiscordStatusUpdater.cs" Link="Shared/DiscordStatusUpdater.cs" />
+    <Compile Include="../../MultiPresence/GameDetector.cs" Link="Shared/GameDetector.cs" />
+    <Compile Include="../../MultiPresence/Hypervisor.cs" Link="Shared/Hypervisor.cs" />
+    <Compile Include="../../MultiPresence/PlaceholderHelper.cs" Link="Shared/PlaceholderHelper.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="../../MultiPresence/Config/**/*.json" Exclude="../../MultiPresence/Config/Bloodborne.json">
+      <LogicalName>MultiPresence.DefaultConfig.%(RecursiveDir)%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+    <!-- Bloodborne has its own Linux integration (editions), so its own default template. -->
+    <EmbeddedResource Include="Config/Bloodborne.json">
+      <LogicalName>MultiPresence.DefaultConfig.Bloodborne.json</LogicalName>
+    </EmbeddedResource>
+    <AvaloniaResource Include="Assets/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.1" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />
+    <PackageReference Include="DiscordRichPresence" Version="1.6.1.70" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MultiPresence.Linux.Tests" />
+  </ItemGroup>
+
+</Project>

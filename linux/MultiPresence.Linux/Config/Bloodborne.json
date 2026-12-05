@@ -1,0 +1,23 @@
+{
+    "AppId": "1559032305669115985",
+    "Editions": {
+        "atlas": "Hunter's Atlas",
+        "oficial": "Official"
+    },
+    "Games": {
+        "Bloodborne": {
+            "Default": {
+                "Details": "Bloodborne",
+                "State": "{state} · {edition}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
+                "LargeAssetText": "Bloodborne",
+                "SmallAssetText": "Bloodborne",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            }
+        }
+    }
+}

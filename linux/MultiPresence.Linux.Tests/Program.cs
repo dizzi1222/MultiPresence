@@ -1,0 +1,356 @@
+using DiscordRPC;
+using MultiPresence;
+using MultiPresence.App;
+using MultiPresence.Linux.Tests;
+using MultiPresence.Platform;
+using MultiPresence.Presence;
+using MultiPresence.Runtime;
+using System.Buffers.Binary;
+using System.IO.MemoryMappedFiles;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+[assembly: System.Runtime.Versioning.SupportedOSPlatform("linux")]
+
+// Everything runs in a temporary home: no real configuration, and no real Discord, since the
+// IPC library looks for its socket under XDG_RUNTIME_DIR.
+var temporary = Directory.CreateTempSubdirectory("multipresence-tests-").FullName;
+var runtime = Path.Combine(temporary, "run");
+Directory.CreateDirectory(runtime);
+foreach (var (name, value) in new[]
+{
+    ("HOME", Path.Combine(temporary, "home")), ("XDG_DATA_HOME", Path.Combine(temporary, "home/.local/share")),
+    ("XDG_CONFIG_HOME", Path.Combine(temporary, "home/.config")), ("XDG_RUNTIME_DIR", runtime),
+    ("TMPDIR", runtime), ("TMP", runtime), ("TEMP", runtime)
+})
+{
+    Environment.SetEnvironmentVariable(name, value);
+}
+
+var failures = 0;
+var passed = 0;
+var children = new List<System.Diagnostics.Process>();
+
+async Task Check(string name, Func<Task> test)
+{
+    try
+    {
+        await test();
+        passed++;
+        Console.WriteLine($"ok    {name}");
+    }
+    catch (Exception exception)
+    {
+        failures++;
+        Console.WriteLine($"FAIL  {name}: {exception.GetType().Name}: {exception.Message}");
+    }
+}
+
+static void Expect(bool condition, string message)
+{
+    if (!condition)
+    {
+        throw new InvalidOperationException(message);
+    }
+}
+
+static async Task Until(Func<bool> condition, string message, int seconds = 12)
+{
+    for (var attempt = 0; attempt < seconds * 20; attempt++)
+    {
+        if (condition())
+        {
+            return;
+        }
+
+        await Task.Delay(50);
+    }
+
+    throw new TimeoutException(message);
+}
+
+// A stand-in game: the "sleep" program under the game's file name.
+System.Diagnostics.Process Spawn(string fileName, IDictionary<string, string>? environment = null)
+{
+    var folder = Path.Combine(temporary, "Fake Games");
+    Directory.CreateDirectory(folder);
+    var program = Path.Combine(folder, fileName);
+    if (!File.Exists(program))
+    {
+        File.Copy("/usr/bin/sleep", program);
+        File.SetUnixFileMode(program, (UnixFileMode)0b111_101_101);
+    }
+
+    var start = new System.Diagnostics.ProcessStartInfo(program, "60");
+    foreach (var (key, value) in environment ?? new Dictionary<string, string>())
+    {
+        start.Environment[key] = value;
+    }
+
+    var child = System.Diagnostics.Process.Start(start)!;
+    children.Add(child);
+    Thread.Sleep(150);
+    ProcFs.Invalidate();
+    return child;
+}
+
+static void Stop(System.Diagnostics.Process child)
+{
+    child.Kill();
+    child.WaitForExit();
+    ProcFs.Invalidate();
+}
+
+static string RepositoryRoot([CallerFilePath] string source = "") =>
+    Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", ".."));
+
+var alreadyRunning = PresenceController.Detect();
+Paths.Prepare();
+
+await Check("process names follow Windows", () =>
+{
+    Expect(ProcFs.NameFor(@"C:\Games\KINGDOM HEARTS III.exe") == "KINGDOM HEARTS III", "Windows path");
+    Expect(ProcFs.NameFor("/games/Sekiro/sekiro.exe") == "sekiro", "Unix path");
+    Expect(ProcFs.NameFor("bin/bb-probe") == "bb-probe", "native");
+    var region = ProcFs.ParseRegion("7ff600000000-7ff600001000 r-xp 00000000 08:01 12  /a b/Game.exe")!.Value;
+    Expect(region.Path == "/a b/Game.exe" && region.Executable && region.Start == 0x7ff600000000, "maps line");
+    return Task.CompletedTask;
+});
+
+await Check("no shared code reaches the .NET Process class", () =>
+{
+    // Upstream merges must keep resolving "Process" to the Linux one.
+    using var stream = File.OpenRead(typeof(PresenceController).Assembly.Location);
+    using var image = new PEReader(stream);
+    var metadata = image.GetMetadataReader();
+    var allowed = new[] { "Start", "GetProcessById", "Kill", "get_StandardOutput", "WaitForExit" };
+    var used = metadata.MemberReferences
+        .Select(metadata.GetMemberReference)
+        .Where(member => member.Parent.Kind == HandleKind.TypeReference)
+        .Select(member => (Type: metadata.GetTypeReference((TypeReferenceHandle)member.Parent), Member: metadata.GetString(member.Name)))
+        .Where(pair => metadata.GetString(pair.Type.Namespace) == "System.Diagnostics" &&
+            metadata.GetString(pair.Type.Name) is "Process" or "ProcessModule")
+        .Select(pair => pair.Member)
+        .Distinct()
+        .ToArray();
+    Expect(used.All(allowed.Contains), "unexpected members: " + string.Join(", ", used.Except(allowed)));
+    return Task.CompletedTask;
+});
+
+await Check("reads another process like Windows does", () =>
+{
+    var child = Spawn("sekiro.exe");
+    try
+    {
+        var game = MultiPresence.Process.GetProcessesByName("sekiro").Single(candidate => candidate.Id == child.Id);
+        var module = game.MainModule ?? throw new InvalidOperationException("no main module");
+        Expect(module.ModuleName == "sekiro.exe", module.ModuleName);
+        Expect(module.FileName.EndsWith(@"\Fake Games\sekiro.exe", StringComparison.Ordinal), module.FileName);
+        Expect(module.ModuleMemorySize > 0x1000, "size");
+
+        Hypervisor.AttachProcess(game);
+        Expect(Hypervisor.Read<uint>(0) == 0x464C457F, "module header");
+        var found = (ulong)Hypervisor.FindSignature("7F 45 4C 46 02 ?? 01").ToInt64();
+        Expect(found != 0 && Hypervisor.Read<byte>(found, true) == 0x7F, "signature scan");
+        Expect(!Hypervisor.TryRead<int>(16, out _, absolute: true), "unmapped address must fail");
+        try
+        {
+            Hypervisor.Write(0, 0);
+            throw new InvalidOperationException("writing must be refused");
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+
+        Stop(child);
+        Expect(game.HasExited && !Hypervisor.IsAttached, "exit not seen");
+    }
+    finally
+    {
+        Hypervisor.DetachProcess();
+    }
+
+    return Task.CompletedTask;
+});
+
+await Check("PE image size and version info", () =>
+{
+    var path = Path.Combine(temporary, "mapped.dll");
+    var image = new byte[0x2000];
+    image[0] = (byte)'M';
+    image[1] = (byte)'Z';
+    BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(0x3C), 0x80);
+    BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(0x80 + 0x50), 0x7000);
+    File.WriteAllBytes(path, image);
+    using var mapping = MemoryMappedFile.CreateFromFile(path, FileMode.Open);
+    using var view = mapping.CreateViewAccessor(0, image.Length);
+    var module = MultiPresence.Process.GetProcessById(Environment.ProcessId).Modules.Single(m => m.ModuleName == "mapped.dll");
+    Expect(module.ModuleMemorySize == 0x7000, $"SizeOfImage read as 0x{module.ModuleMemorySize:X}");
+
+    var version = PeVersionInfo.Read(typeof(PresenceController).Assembly.Location).ProductVersion;
+    Expect(version?.StartsWith("1.0.0", StringComparison.Ordinal) == true, $"version '{version}'");
+    return Task.CompletedTask;
+});
+
+await Check("every template the integrations ask for exists", () =>
+{
+    var missing = Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "MultiPresence"), "*.cs", SearchOption.AllDirectories)
+        .SelectMany(file => Regex.Matches(File.ReadAllText(file), "\"(Assets/[Cc]onfig/[^\"]+\\.json)\""))
+        .Select(static match => match.Groups[1].Value)
+        .Distinct()
+        .Where(static relative => !File.Exists(Path.GetFullPath(relative, AppContext.BaseDirectory)))
+        .ToArray();
+    // Upstream names this template "Ys I Chronicles+.json": it is missing on Windows too.
+    var unexpected = missing.Where(static name => !name.EndsWith("/Ys I Chronicles.json", StringComparison.Ordinal)).ToArray();
+    Expect(unexpected.Length == 0, string.Join(", ", unexpected));
+    return Task.CompletedTask;
+});
+
+foreach (var (label, folder) in new[] { ("native", runtime), ("Flatpak", Path.Combine(runtime, "app/com.discordapp.Discord")) })
+{
+    await Check($"publishes to a {label} Discord socket and takes the card down", async () =>
+    {
+        using var discord = new FakeDiscord(folder);
+        Expect(Session.DiscordSocket()?.StartsWith(folder, StringComparison.Ordinal) == true, "socket not found");
+        var client = new MultiPresence.DiscordRpcClient("1559032305669115985");
+        client.Initialize();
+        client.SetPresence(new RichPresence { Details = "Test", State = label });
+        await Until(() => discord.States.Contains(label), "no activity received");
+        await Until(() => PresenceStatus.Link == DiscordLink.Connected, "never connected");
+        Expect(PresenceStatus.Card?.State == label, "card not recorded");
+        PresenceStatus.ClearAll();
+        Expect(PresenceStatus.Card is null, "card kept");
+    });
+}
+
+await Check("edition from the variables or the data folder", () =>
+{
+    Expect(BB.EditionFrom("oficial", null) == "oficial", "variable");
+    Expect(BB.EditionFrom(null, "/home/a/.local/share/bbport-atlas/out/boot.bin") == "atlas", "atlas folder");
+    Expect(BB.EditionFrom(null, "/home/a/.local/share/bbport") == "oficial", "official folder");
+    Expect(BB.EditionFrom(null, "--patches") is null, "unrelated");
+    return Task.CompletedTask;
+});
+
+if (alreadyRunning is null)
+{
+    foreach (var (data, label) in new[] { ("bbport-atlas", "In Game · Hunter's Atlas"), ("bbport", "In Game · Official") })
+    {
+        await Check($"detects Bloodborne and publishes '{label}'", async () =>
+        {
+            using var discord = new FakeDiscord(runtime);
+            using var controller = new PresenceController(static _ => { });
+            var game = Spawn("bb-probe", new Dictionary<string, string>
+            {
+                ["BB_DATA_DIR"] = Path.Combine(temporary, "home/.local/share", data)
+            });
+            await controller.TickAsync();
+            Expect(controller.Game?.GameName == "Bloodborne", controller.Game?.GameName ?? "nothing detected");
+            await Until(() => discord.States.Contains(label), "states: " + string.Join(" | ", discord.States));
+            Stop(game);
+            await Until(() => !PresenceRuntime.HasActiveLoops && PresenceStatus.Card is null, "card not taken down after exit");
+        });
+    }
+
+    await Check("a blacklisted game is not published", async () =>
+    {
+        using var discord = new FakeDiscord(runtime);
+        using var controller = new PresenceController(static _ => { });
+        controller.SetBlocked("Bloodborne", true);
+        var game = Spawn("bb-probe");
+        await controller.TickAsync();
+        await Task.Delay(500);
+        Expect(controller.Game?.GameName == "Bloodborne" && !PresenceRuntime.HasActiveLoops && discord.States.Count == 0, "published anyway");
+        controller.SetBlocked("Bloodborne", false);
+        Stop(game);
+    });
+
+    await Check("detects a Steam game by its .exe, and not Elden Ring under anti-cheat", () =>
+    {
+        var elden = Spawn("eldenring.exe");
+        var guard = Spawn("start_protected_game.exe");
+        Expect(PresenceController.Detect() is null, "Elden Ring detected while protected");
+        Stop(guard);
+        Expect(PresenceController.Detect()?.GameName == "Elden Ring", "Elden Ring not detected");
+        Stop(elden);
+        var sekiro = Spawn("sekiro.exe");
+        Expect(PresenceController.Detect()?.GameName == "Sekiro", "Sekiro not detected");
+        Stop(sekiro);
+        return Task.CompletedTask;
+    });
+}
+else
+{
+    Console.WriteLine($"skip  detection tests: {alreadyRunning.GameName} is running (close it to run them)");
+}
+
+await Check("only one instance; the second asks the first to show", async () =>
+{
+    var shown = 0;
+    using var first = SingleInstance.TryAcquire() ?? throw new InvalidOperationException("first refused");
+    first.ShowRequested += () => shown++;
+    Expect(SingleInstance.TryAcquire() is null, "second accepted");
+    await Until(() => shown == 1, "not asked to show");
+});
+
+await Check("update selection and checksums", () =>
+{
+    const string releases = """
+        [{"tag_name":"bloodborne-presence-v0.1.0","draft":false,"html_url":"x","assets":[]},
+         {"tag_name":"linux-v1.2.0","draft":false,"html_url":"page","assets":[
+            {"name":"MultiPresence-x86_64.AppImage","browser_download_url":"https://example.invalid/a"},
+            {"name":"SHA256SUMS.txt","browser_download_url":"https://example.invalid/s"}]},
+         {"tag_name":"linux-v1.3.0","draft":true,"html_url":"x","assets":[]},
+         {"tag_name":"01.11.2026","draft":false,"html_url":"x","assets":[]}]
+        """;
+    using var document = JsonDocument.Parse(releases);
+    Expect(Updater.Newest(document.RootElement, new Version(1, 0, 0))?.Version == new Version(1, 2, 0), "newest");
+    Expect(Updater.Newest(document.RootElement, new Version(1, 2, 0)) is null, "not newer");
+    Expect(Updater.ChecksumFor("abc  other\ndef  MultiPresence-x86_64.AppImage\n", "MultiPresence-x86_64.AppImage") == "def", "checksum");
+    return Task.CompletedTask;
+});
+
+await Check("menu entries keep what the player hid", () =>
+{
+    var path = Path.Combine(temporary, "entry.desktop");
+    File.WriteAllText(path, "[Desktop Entry]\nName=Old\nNoDisplay=true\n");
+    Desktop.WriteEntry(path, "[Desktop Entry]\nName=New\n");
+    Expect(File.ReadAllText(path) == "[Desktop Entry]\nName=New\nNoDisplay=true\n", File.ReadAllText(path));
+    Expect(Desktop.Quote("/a b/$x") == "\"/a b/\\$x\"", Desktop.Quote("/a b/$x"));
+    return Task.CompletedTask;
+});
+
+await Check("autostart, uninstall and replacing the old presence with nothing there yet", () =>
+{
+    Desktop.SetAutostart(false);
+    Desktop.Uninstall();
+    if (Desktop.OldPresenceFound)
+    {
+        // A real one is running: replacing it would stop it.
+        Console.WriteLine("skip  replacing: Bloodborne Presence is running on this machine");
+        return Task.CompletedTask;
+    }
+
+    var old = Path.Combine(temporary, "home/.config/autostart/bloodborne-presence.desktop");
+    Directory.CreateDirectory(Path.GetDirectoryName(old)!);
+    File.WriteAllText(old, "[Desktop Entry]\nName=Bloodborne Presence\n");
+    Expect(Desktop.OldPresenceFound, "old presence not found");
+    Desktop.ReplaceOldPresence();
+    Expect(!File.Exists(old) && Desktop.AutostartEnabled, "autostart not carried over");
+    Desktop.SetAutostart(false);
+    Expect(!Desktop.AutostartEnabled && !Desktop.OldPresenceFound, "still enabled");
+    return Task.CompletedTask;
+});
+
+foreach (var child in children.Where(static child => !child.HasExited))
+{
+    child.Kill();
+}
+
+PresenceStatus.ClearAll();
+Directory.Delete(temporary, recursive: true);
+Console.WriteLine($"{passed} passed, {failures} failed");
+return failures == 0 ? 0 : 1;

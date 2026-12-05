@@ -1,93 +1,74 @@
-# Bloodborne Presence (Linux)
+# MultiPresence para Linux
 
-Discord Rich Presence para Bloodborne en Linux, edición de scope limitado de este fork.
+El MultiPresence de Windows portado a Linux como programa nativo: las mismas integraciones,
+una ventana de estado e icono en la bandeja, en un AppImage que no necesita instalar nada.
 
-El build de Windows lee los valores de Bloodborne desde la memoria de `bb-probe.exe`. Eso no
-existe en Linux y no hay tabla de offsets pública, así que esta edición conserva solo lo que
-sí se puede sostener: **detectar el juego y decir en Discord qué edición corre y desde cuándo**.
+## Instalar
 
-```text
-Bloodborne                 ← nombre de la aplicación de Discord (Bloodborne)
-In game · Hunter's Atlas   ← edición deducida de la entrada .desktop
-00:42 transcurridos
-```
+1. Descarga `MultiPresence-x86_64.AppImage`, dale permiso de ejecución y ábrelo.
+2. En el primer arranque se copia a `~/.local/share/MultiPresence/app/` y añade
+   **MultiPresence** al menú de aplicaciones. Desde ahí se abre siempre.
+3. Marca **Iniciar con la sesión** si lo quieres siempre activo.
 
-## Qué hace y qué no
+Requiere Discord de escritorio (nativo, Flatpak o Snap; la web no expone el socket).
 
-- **Sí** detecta el juego (`bb-probe`, el mismo proceso que usa bbport en Windows) y su launcher.
-- **Sí** distingue la edición (`atlas` u `oficial`) leyendo la entrada `.desktop` con la que se
-  lanzó y el entorno del proceso (`BBPORT_EDITION`, `BB_DATA_DIR`).
-- **Sí** muestra el tiempo jugando y limpia la tarjeta al salir.
-- **No** lee memoria ni muestra zona, vitalidad o jefes.
-- **No** añade otros juegos: el resto de MultiPresence sigue siendo el build de Windows.
+## Qué hace
 
-## Detección sin rutas fijas
+La ventana muestra si Discord está abierto, el juego detectado, la tarjeta tal como se publica y
+un registro. Cerrarla lo deja en la bandeja; abrirlo otra vez desde el menú la vuelve a mostrar.
+El icono tiene el mismo menú que en Windows: juego activo, lista negra, notificaciones,
+actualizaciones, carpeta de configuración, servidor de Discord, inicio con la sesión y salir.
 
-El juego se define por estas dos entradas, que puedes cambiar en la configuración:
+## Juegos
 
-- `~/.local/share/applications/bloodborne-bbport.desktop`
-- `~/.local/share/applications/bloodborne-oficial.desktop`
+- **Bloodborne (bbport, nativo):** distingue `In Game` / `At Launcher` y la edición
+  (Hunter's Atlas u oficial) por `BB_DATA_DIR` / `BBPORT_EDITION`, lo que fijan tus entradas del
+  menú. Es la integración probada en Linux.
+- **Juegos de Steam con Proton:** se detectan por el nombre del `.exe` y usan sin cambios las
+  integraciones de Windows, que leen su memoria. No están verificadas en juego en Linux.
+- **No disponibles:** Diablo IV, Overwatch y Temtem: Swarm (usan un host de Steam de Windows).
+- **Elden Ring:** como en Windows, solo sin Easy Anti-Cheat.
 
-De cada `Exec=` se toma la edición (`BBPORT_EDITION`, `atlas` si falta) y, si la hay, la
-carpeta de datos (`BB_DATA_DIR`). Nada de rutas de tu equipo está escrito en el código: si
-mueves el AppImage o renombras la entrada, basta con editar `desktop_files`.
+La memoria se lee **solo en lectura**. Hace falta `kernel.yama.ptrace_scope=0` (el valor de
+Fedora y Bazzite). Con `1` (Ubuntu) los juegos se detectan, pero sin detalles; la ventana lo avisa.
+Los títulos de ventana que necesitan Mega Man 11, Persona 5 Strikers y Cemu usan `xprop`.
 
-## Instalación
+## Archivos
 
-1. Descarga `BloodbornePresence-x86_64.AppImage` del release.
-2. Hazlo ejecutable y ejecútalo una vez:
-
-   ```sh
-   chmod +x BloodbornePresence-x86_64.AppImage
-   ./BloodbornePresence-x86_64.AppImage --install
-   ```
-
-   `--install` copia el AppImage a `~/.local/bin/bloodborne-presence.AppImage` y crea
-   `~/.config/autostart/bloodborne-presence.desktop`, así que arranca con la sesión.
-3. Comprueba qué ve:
-
-   ```sh
-   ~/.local/bin/bloodborne-presence.AppImage --check
-   ```
-
-   ```text
-   Desktop entries: 2
-     atlas    Bloodborne Atlas (bbport)
-              exec=/home/diego/.local/bin/bloodborne
-              data=-
-     oficial  Bloodborne (oficial, Seamless co-op)
-              exec=env BBPORT_EDITION=oficial /home/diego/.local/bin/bloodborne
-              data=-
-   Running: nothing
-   Discord: /run/user/1000/discord-ipc-0
-   ```
-
-`--uninstall` quita el autostart y la copia. Requiere Discord de escritorio y `python3` (viene
-en cualquier Linux de escritorio); el navegador no expone el socket local.
-
-## Configuración
-
-`~/.config/bloodborne-presence/config.json` se crea en el primer arranque:
-
-| Campo | Uso |
+| Ruta | Contenido |
 |--|--|
-| `app_id` | Aplicación de Discord. Por defecto la de Bloodborne del build de Windows |
-| `desktop_files` | Entradas que definen el juego y su edición |
-| `poll_seconds` | Cada cuánto mira los procesos (4 s) |
-| `details`, `large_image`, `large_text` | Texto y arte de la tarjeta |
-| `small_image`, `small_text` | Icono de la esquina |
-| `edition_labels` | Nombre que se muestra por edición |
+| `~/.local/share/MultiPresence/Assets/Config/` | Plantillas editables, las mismas que en Windows |
+| `~/.local/share/MultiPresence/Logs/` | Registro |
+| `~/.local/share/applications/multipresence.desktop` | Entrada del menú (si la ocultas, sigue oculta) |
+| `~/.config/autostart/multipresence.desktop` | Inicio con la sesión |
 
-El arte se toma de las mismas URLs que `MultiPresence/Config/Bloodborne.json`. Si Discord
-rechaza las imágenes, la tarjeta se publica solo con texto en vez de fallar.
+## Línea de comandos
 
-## Desarrollo
+`--check` (qué detecta, sin publicar), `--version`, `--install`, `--uninstall`, `--minimized`.
+
+## Compilar y probar
 
 ```sh
-python3 test_presence.py       # 12 pruebas, con un Discord falso por socket
-./build-appimage.sh            # dist/BloodbornePresence-x86_64.AppImage
+./build-appimage.sh      # dist/MultiPresence-x86_64.AppImage y SHA256SUMS.txt
+unshare -Urpf --mount-proc dotnet run --project MultiPresence.Linux.Tests -c Release
 ```
 
-Las pruebas cubren el parseo de las entradas, la elección de edición, la tarjeta y las tramas
-del IPC de Discord, incluido el caso de que rechace el arte. No necesitan ni el juego ni
-Discord abiertos.
+`build-appimage.sh` descarga el SDK de .NET 10 y `appimagetool` si faltan. `unshare` aísla las
+pruebas de los procesos reales; sin él, las de detección se saltan si hay un juego abierto.
+
+## Cómo está portado
+
+`../MultiPresence` (Presence, Models, detección, plantillas) se compila tal cual. `Platform/`
+sustituye lo que daba Windows y `App/` sustituye la bandeja de WinForms:
+
+| Windows | Linux |
+|--|--|
+| `System.Diagnostics.Process` | `/proc` (los procesos de Proton se llaman como en Windows) |
+| `ReadProcessMemory`, `VirtualQueryEx` | `process_vm_readv`, `/proc/<pid>/maps` |
+| Títulos de ventana | `xprop` |
+| Registro / tarea programada | Autostart XDG |
+| `Updater.exe` | Descarga verificada de releases `linux-vX.Y.Z` |
+
+Los únicos cambios en el código compartido: `Hypervisor.cs` omite sus llamadas a `kernel32` en
+Linux y `PHAS.cs` usa `ProcessModule` sin calificar. Las pruebas comprueban que ninguna
+integración acabe usando el `Process` de .NET tras fusionar cambios de upstream.

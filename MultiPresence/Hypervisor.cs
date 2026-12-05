@@ -857,6 +857,7 @@ internal struct MemoryBasicInformation
     public uint Type;
 }
 
+#if !MULTIPRESENCE_LINUX // Linux answers these from /proc: linux/MultiPresence.Linux/Platform/ProcessMemory.cs
 internal static partial class NativeMethods
 {
     [LibraryImport("kernel32.dll", SetLastError = true)]
@@ -899,3 +900,4 @@ internal static partial class NativeMethods
         MemoryProtection newProtection,
         out MemoryProtection oldProtection);
 }
+#endif

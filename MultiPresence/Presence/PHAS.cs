@@ -2,6 +2,7 @@ using DiscordRPC;
 using MultiPresence.Infrastructure;
 using MultiPresence.Models.PHAS;
 using MultiPresence.Runtime;
+using System.Diagnostics;
 using System.Text;
 
 namespace MultiPresence.Presence
@@ -489,7 +490,7 @@ namespace MultiPresence.Presence
         private static void ResolveAddresses()
         {
             var process = Hypervisor.Process ?? throw new InvalidDataException("PHAS: game is not attached.");
-            var module = process.Modules.Cast<System.Diagnostics.ProcessModule>().FirstOrDefault(value => string.Equals(value.ModuleName, "GameAssembly.dll", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Phasmophobia: module not loaded.");
+            var module = process.Modules.Cast<ProcessModule>().FirstOrDefault(value => string.Equals(value.ModuleName, "GameAssembly.dll", StringComparison.OrdinalIgnoreCase)) ?? throw new InvalidDataException("Phasmophobia: module not loaded.");
             var moduleBase = (ulong)module.BaseAddress.ToInt64();
             if (cachedProcessId != process.Id || cachedModuleBase != moduleBase || cachedModuleSize != module.ModuleMemorySize)
             {
