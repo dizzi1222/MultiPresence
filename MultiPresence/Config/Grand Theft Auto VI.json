@@ -5,8 +5,8 @@
             "Default": {
                 "Details": "Grand Theft Auto VI",
                 "State": "{state}",
-                "LargeAsset": "https://cdn2.steamgriddb.com/grid/2c4f8b5e3a1f4e8b9c6d7e0f1a2b3c4d.png",
-                "SmallAsset": "https://cdn2.steamgriddb.com/icon/3f5e8b5e3a1f4e8b9c6d7e0f1a2b3c4d.png",
+                "LargeAsset": "https://raw.githubusercontent.com/dizzi1222/MultiPresence/main/linux/assets/xbs_logo_480.png",
+                "SmallAsset": "https://raw.githubusercontent.com/dizzi1222/MultiPresence/main/linux/assets/xbs_splash.png",
                 "LargeAssetText": "Grand Theft Auto VI",
                 "SmallAssetText": "Grand Theft Auto VI",
                 "Button1Text": "",
