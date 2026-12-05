@@ -32,6 +32,7 @@ from pathlib import Path
 
 #Configuration
 APP_NAME = "bloodborne-presence"
+VERSION = "0.1.1"
 CONFIG_PATH = Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / APP_NAME / "config.json"
 
 # The two entries that launch Bloodborne here. Add more in config.json if you move them.
@@ -521,6 +522,44 @@ def autostart_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / "autostart" / f"{APP_NAME}.desktop"
 
 
+def menu_path() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME", "~/.local/share")).expanduser() / "applications" / f"{APP_NAME}.desktop"
+
+
+def icon_path() -> Path:
+    data = Path(os.environ.get("XDG_DATA_HOME", "~/.local/share")).expanduser()
+    return data / "icons" / "hicolor" / "256x256" / "apps" / f"{APP_NAME}.png"
+
+
+def bundled_icon() -> Path:
+    """The icon next to this script, or the one inside the AppImage."""
+    appdir = os.environ.get("APPDIR", "")
+    if appdir:
+        candidate = Path(appdir) / f"{APP_NAME}.png"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).with_name(f"{APP_NAME}.png")
+
+
+def desktop_entry(command: str, with_icon: str) -> str:
+    """A menu entry, hidden from the autostart list, that opens the app."""
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Name=Bloodborne Presence",
+        "Comment=Discord Rich Presence for Bloodborne (bbport)",
+        f"Exec={command}",
+    ]
+    if with_icon:
+        lines.append(f"Icon={with_icon}")
+    lines += [
+        "Terminal=false",
+        "Categories=Utility;Game;",
+        "Keywords=Discord;Bloodborne;bbport;",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def install() -> int:
     """--install: leaves the app in ~/.local/bin and starts it with the session."""
     source = os.environ.get("APPIMAGE", "")  # set by the AppImage runtime
@@ -533,31 +572,35 @@ def install() -> int:
         print(f"Copied to {target}")
     else:
         command = f"{sys.executable} {Path(__file__).resolve()}"
+    icon = icon_path()
+    source_icon = bundled_icon()
+    if source_icon.exists():
+        icon.parent.mkdir(parents=True, exist_ok=True)
+        icon.write_bytes(source_icon.read_bytes())
+        print(f"Icon: {icon}")
+    menu = menu_path()
+    menu.parent.mkdir(parents=True, exist_ok=True)
+    menu.write_text(desktop_entry(command, str(icon) if icon.exists() else ""), encoding="utf-8")
+    print(f"Menu entry: {menu}")
     entry = autostart_path()
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=Bloodborne Presence\n"
-        "Comment=Discord Rich Presence for Bloodborne (bbport)\n"
-        f"Exec={command}\n"
-        "Terminal=false\n"
-        "NoDisplay=true\n"
+        desktop_entry(command, str(icon) if icon.exists() else "") + "NoDisplay=true\n"
         "X-GNOME-Autostart-enabled=true\n",
         encoding="utf-8",
     )
     print(f"Autostart: {entry}")
-    print("Start it now with:")
+    print("It is in the applications menu as \"Bloodborne Presence\". Start it now with:")
     print(f"  {command} &")
     return 0
 
 
 def uninstall() -> int:
     """--uninstall: removes the autostart entry and the copy in ~/.local/bin."""
-    entry = autostart_path()
-    if entry.exists():
-        entry.unlink()
-        print(f"Removed {entry}")
+    for path in (autostart_path(), menu_path(), icon_path()):
+        if path.exists():
+            path.unlink()
+            print(f"Removed {path}")
     target = Path(os.environ.get("XDG_BIN_HOME", "~/.local/bin")).expanduser() / f"{APP_NAME}.AppImage"
     if target.exists():
         target.unlink()
@@ -601,6 +644,9 @@ def main(argv: list[str]) -> int:
         print(f"{APP_NAME}: Python 3.8 or newer is required", file=sys.stderr)
         return 2
     VERBOSE = "--verbose" in argv or "-v" in argv
+    if "--version" in argv:
+        print(f"{APP_NAME} {VERSION}")
+        return 0
     config = load_config()
     if "--check" in argv:
         return report(config)
