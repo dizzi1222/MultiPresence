@@ -1,12 +1,12 @@
 {
-    "AppId": "1543790165286387713",
+    "AppId": "1578911335746506772",
     "Games": {
         "Grand Theft Auto VI": {
             "Default": {
                 "Details": "Grand Theft Auto VI",
                 "State": "{state}",
-                "LargeAsset": "https://raw.githubusercontent.com/dizzi1222/MultiPresence/main/linux/assets/xbs_logo_480.png",
-                "SmallAsset": "https://raw.githubusercontent.com/dizzi1222/MultiPresence/main/linux/assets/xbs_splash.png",
+                "LargeAsset": "logo",
+                "SmallAsset": "splash",
                 "LargeAssetText": "Grand Theft Auto VI",
                 "SmallAssetText": "Grand Theft Auto VI",
                 "Button1Text": "",

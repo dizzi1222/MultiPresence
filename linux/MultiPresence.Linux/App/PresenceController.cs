@@ -39,7 +39,7 @@ internal sealed class PresenceController : IDisposable
         ProcFs.Invalidate();
         Console.WriteLine($"[DEBUG] Detect() called, snapshot size={ProcFs.Snapshot().Count}");
         
-        // GTA VI via VIctory-xmem: the actual game process has Name="victory" (from argv[0] = victory.exe)
+        // GTA VI via VIctory-xmem: the actual game process is wine64-preloader (argv[0] = victory.exe)
         // with command line containing BOTH "victory.exe" AND "game_scarlett_master.exe"
         // The parent systemd-inhibit also has victory.exe in cmdline but its name is "systemd-inhibit"
         foreach (var process in ProcFs.Snapshot())
@@ -47,18 +47,20 @@ internal sealed class PresenceController : IDisposable
             try
             {
                 var cmdline = GetCommandLine(process.Pid);
+                var exeName = GetExeName(process.Pid);
+                Console.WriteLine($"[DEBUG] GTA check: pid={process.Pid}, procfs name='{process.Name}', exeName='{exeName}', has victory={cmdline?.Contains("victory.exe", StringComparison.OrdinalIgnoreCase)}, has game_scarlett={cmdline?.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase)}");
                 if (!string.IsNullOrEmpty(cmdline) &&
                     cmdline.Contains("victory.exe", StringComparison.OrdinalIgnoreCase) &&
                     cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase) &&
-                    process.Name.Equals("victory", StringComparison.OrdinalIgnoreCase))
+                    exeName.Equals("victory", StringComparison.OrdinalIgnoreCase))
                 {
-                    Console.WriteLine($"[DEBUG] Detected GTA VI: pid={process.Pid}, name='{process.Name}'");
+                    Console.WriteLine($"[DEBUG] Detected GTA VI: pid={process.Pid}, exeName='{exeName}'");
                     return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Pid);
                 }
             }
-            catch
+            catch (Exception ex)
             {
-                // ignore processes we can't inspect
+                Console.WriteLine($"[DEBUG] Error checking GTA VI process {process.Pid}: {ex.Message}");
             }
         }
 
@@ -114,6 +116,45 @@ internal sealed class PresenceController : IDisposable
             }
 
             return string.Join(" ", Encoding.UTF8.GetString(bytes).Split('\0', StringSplitOptions.RemoveEmptyEntries));
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>Reads the first argument (argv[0]) from /proc/<pid>/cmdline and extracts the executable name.</summary>
+    private static string GetExeName(int pid)
+    {
+        try
+        {
+            var path = $"/proc/{pid}/cmdline";
+            if (!File.Exists(path))
+            {
+                return string.Empty;
+            }
+
+            var bytes = File.ReadAllBytes(path);
+            if (bytes.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            // First null-separated argument is argv[0]
+            var firstNull = Array.IndexOf(bytes, (byte)0);
+            var argv0 = firstNull >= 0 
+                ? Encoding.UTF8.GetString(bytes, 0, firstNull)
+                : Encoding.UTF8.GetString(bytes);
+
+            if (string.IsNullOrEmpty(argv0))
+            {
+                return string.Empty;
+            }
+
+            // Extract executable name from path (Windows or Unix style)
+            var start = argv0.LastIndexOfAny(new[] { '/', '\\' }) + 1;
+            var name = argv0[start..];
+            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
         }
         catch
         {
