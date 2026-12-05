@@ -1,15 +1,16 @@
 using MultiPresence.Infrastructure;
 using MultiPresence.Platform;
 using MultiPresence.Runtime;
+using System.Globalization;
 using System.Text.Json;
 
 namespace MultiPresence.Presence;
 
 /// <summary>
 /// Bloodborne through bbport, which is native on Linux: bb-probe is the game and
-/// bbport_launcher.py its launcher. Replaces the Windows BB.cs, which tells them apart by
-/// reading guest memory, and adds the edition (Hunter's Atlas or the official build) from the
-/// BBPORT_EDITION and BB_DATA_DIR that the menu entries set.
+/// bbport_launcher.py its launcher. Replaces the Windows BB.cs. In the game it reads the area,
+/// health, level and boss fight (see BloodborneMemory); the edition (Hunter's Atlas or the
+/// official build) comes from the BBPORT_EDITION and BB_DATA_DIR that the menu entries set.
 /// </summary>
 public static class BB
 {
@@ -19,14 +20,21 @@ public static class BB
     private const string AtlasEdition = "atlas";
     private const string OfficialEdition = "oficial";
 
+    /// <summary>Health changes often in a fight; Discord only takes a few updates a minute.</summary>
+    private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
+
     private static DiscordRpcClient? discord;
     private static DiscordStatusUpdater? updater;
+    private static PresenceThrottle throttle = new(Interval);
+    private static int readablePid;
+    private static int warnedPid;
 
     public static void DoAction()
     {
         discord = new DiscordRpcClient(ReadSetting("AppId") ?? DefaultApplicationId);
         discord.Initialize();
         updater = new DiscordStatusUpdater(ConfigPath);
+        throttle = new PresenceThrottle(Interval);
         PresenceRuntime.Start(nameof(BB), ProcFs.BbportAlias, RPC);
     }
 
@@ -44,12 +52,73 @@ public static class BB
         var game = processes.FirstOrDefault(static process =>
             process.Name.Equals(GameProcess, StringComparison.OrdinalIgnoreCase));
         var edition = EditionOf(game ?? processes[0]);
-        var placeholders = new Dictionary<string, object>
+        var (readable, status) = game is null ? (false, null) : ReadGame(game.Pid);
+        var card = Describe(game is not null, readable, status, ReadSetting("Editions", edition) ?? edition);
+        if (throttle.Allows(card.Key, Environment.TickCount64))
         {
-            ["state"] = game is null ? "At Launcher" : "In Game",
-            ["edition"] = ReadSetting("Editions", edition) ?? edition
+            PlaceholderHelper.UpdateDiscordStatus(discord, updater, "Bloodborne", card.Placeholders, card.Template);
+        }
+    }
+
+    /// <summary>Whether the game can be read (a 1.09 image) and, if so, what it says.</summary>
+    internal static (bool Readable, BloodborneStatus? Status) ReadGame(int pid)
+    {
+        bool Read(ulong address, Span<byte> destination) => ProcessMemory.TryRead(pid, address, destination);
+
+        if (pid != readablePid)
+        {
+            // Only success is remembered: the image is not there while the game is booting.
+            if (!BloodborneMemory.IsSupported(Read))
+            {
+                if (pid != warnedPid)
+                {
+                    warnedPid = pid;
+                    AppLog.Information("Bloodborne's memory is not readable as 1.09 (yet); showing the basic card.");
+                }
+
+                return (false, null);
+            }
+
+            readablePid = pid;
+        }
+
+        return (true, BloodborneMemory.Read(Read));
+    }
+
+    /// <summary>
+    /// The template state of Bloodborne.json to render and its placeholders. The key holds what
+    /// should be published at once; health and echoes alone wait for the interval.
+    /// </summary>
+    internal static (string Template, Dictionary<string, object> Placeholders, string Key) Describe(
+        bool inGame, bool readable, BloodborneStatus? status, string edition)
+    {
+        var values = new Dictionary<string, object>
+        {
+            ["edition"] = edition,
+            ["state"] = inGame ? "In Game" : "At Launcher"
         };
-        PlaceholderHelper.UpdateDiscordStatus(discord, updater, "Bloodborne", placeholders);
+        var template = !inGame ? "Launcher" : !readable ? "InGame" : status is null ? "Menu" : "Default";
+        if (status is null)
+        {
+            return (template, values, $"{template}|{edition}");
+        }
+
+        var area = BloodborneNames.Area(status.Map) ?? "Bloodborne";
+        values["area"] = area;
+        values["hp"] = status.Hp;
+        values["maxhp"] = status.MaxHp;
+        values["level"] = status.Level;
+        values["echoes"] = status.Echoes.ToString("N0", CultureInfo.InvariantCulture);
+        values["insight"] = status.Insight;
+        var boss = string.Empty;
+        if (status.Boss > 0)
+        {
+            template = "Boss";
+            boss = BloodborneNames.Boss(status.Boss) ?? "a foe";
+        }
+
+        values["boss"] = boss;
+        return (template, values, $"{template}|{edition}|{area}|{boss}|{status.Level}|{status.Hp == 0}");
     }
 
     /// <summary>The environment of the process, or of the closest parent that still has it.</summary>
@@ -115,5 +184,24 @@ public static class BB
             AppLog.Warning("Could not read the Bloodborne configuration.", exception);
             return null;
         }
+    }
+}
+
+/// <summary>Lets a change of place or boss through at once and other changes every interval.</summary>
+internal sealed class PresenceThrottle(TimeSpan interval)
+{
+    private string? lastKey;
+    private long lastSent;
+
+    public bool Allows(string key, long milliseconds)
+    {
+        if (key == lastKey && milliseconds - lastSent < interval.TotalMilliseconds)
+        {
+            return false;
+        }
+
+        lastKey = key;
+        lastSent = milliseconds;
+        return true;
     }
 }

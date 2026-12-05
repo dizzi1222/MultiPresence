@@ -21,9 +21,8 @@ actualizaciones, carpeta de configuración, servidor de Discord, inicio con la s
 
 ## Juegos
 
-- **Bloodborne (bbport, nativo):** distingue `In Game` / `At Launcher` y la edición
-  (Hunter's Atlas u oficial) por `BB_DATA_DIR` / `BBPORT_EDITION`, lo que fijan tus entradas del
-  menú. Es la integración probada en Linux.
+- **Bloodborne (bbport, nativo):** lee la zona, la vida, el nivel y el combate con jefe; ver
+  [Bloodborne](#bloodborne). Es la integración probada en Linux.
 - **Juegos de Steam con Proton:** se detectan por el nombre del `.exe` y usan sin cambios las
   integraciones de Windows, que leen su memoria. No están verificadas en juego en Linux.
 - **No disponibles:** Diablo IV, Overwatch y Temtem: Swarm (usan un host de Steam de Windows).
@@ -32,6 +31,30 @@ actualizaciones, carpeta de configuración, servidor de Discord, inicio con la s
 La memoria se lee **solo en lectura**. Hace falta `kernel.yama.ptrace_scope=0` (el valor de
 Fedora y Bazzite). Con `1` (Ubuntu) los juegos se detectan, pero sin detalles; la ventana lo avisa.
 Los títulos de ventana que necesitan Mega Man 11, Persona 5 Strikers y Cemu usan `xprop`.
+
+## Bloodborne
+
+Requiere el ejecutable **1.09** (se verifica antes de leer). Con otra versión se publica solo
+`In Game · edición`.
+
+| Situación | Tarjeta por defecto | Estado en `Bloodborne.json` |
+|--|--|--|
+| En el mundo | `Central Yharnam` / `Level 12 · HP 320/600 · Hunter's Atlas` | `Default` |
+| Barra de jefe visible | `Fighting Cleric Beast` / `Central Yharnam · HP 320/600 · Level 12` | `Boss` |
+| Título o cargando | `Bloodborne` / `In Menus · Hunter's Atlas` | `Menu` |
+| Solo el launcher | `Bloodborne` / `At Launcher · Hunter's Atlas` | `Launcher` |
+
+Al pasar el ratón por el icono pequeño salen los ecos de sangre y la perspicacia. La zona, el
+jefe o el nivel se actualizan al momento; la vida, cada pocos segundos.
+
+Placeholders: `{area}`, `{boss}`, `{hp}`, `{maxhp}`, `{level}`, `{echoes}`, `{insight}`,
+`{edition}`, `{state}`. La edición (Hunter's Atlas u oficial) sale de `BB_DATA_DIR` /
+`BBPORT_EDITION`, lo que fijan tus entradas del menú. Si editaste `Bloodborne.json`, se conserva:
+bórralo para recibir los estados nuevos.
+
+La memoria de la 1.09 la documentaron [bbhost](https://github.com/droogie/bbhost),
+[Lantern Engine](https://github.com/Awakenchan/LanternEngine) y
+[Hunter's Atlas](https://github.com/MikeTat1988/HuntersAtlas); el lector de aquí es propio.
 
 ## Archivos
 
@@ -44,7 +67,8 @@ Los títulos de ventana que necesitan Mega Man 11, Persona 5 Strikers y Cemu usa
 
 ## Línea de comandos
 
-`--check` (qué detecta, sin publicar), `--version`, `--install`, `--uninstall`, `--minimized`.
+`--check` (qué detecta y qué lee de Bloodborne, sin publicar), `--version`, `--install`,
+`--uninstall`, `--minimized`.
 
 ## Compilar y probar
 

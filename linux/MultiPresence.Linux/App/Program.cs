@@ -92,6 +92,18 @@ internal static class Program
             $"{games - SteamPresenceLauncher.UnsupportedGames.Count} de {games} disponibles en Linux",
             $"{games - SteamPresenceLauncher.UnsupportedGames.Count} of {games} available on Linux"));
         Line("Procesos:", "Processes:", ProcFs.Snapshot().Count);
+        if (ProcFs.Snapshot().FirstOrDefault(static process => process.Matches("bb-probe")) is { } bloodborne)
+        {
+            var (readable, status) = Presence.BB.ReadGame(bloodborne.Pid);
+            Line("Bloodborne:", "Bloodborne:", !readable
+                ? Tr("no legible como 1.09", "not readable as 1.09")
+                : status is null
+                    ? Tr("en menús o cargando", "in menus or loading")
+                    : $"{Presence.BloodborneNames.Area(status.Map)} (m{status.Map >> 24}_{(status.Map >> 16) & 0xff:00}), " +
+                      $"HP {status.Hp}/{status.MaxHp}, Level {status.Level}, Echoes {status.Echoes}, " +
+                      $"Insight {status.Insight}, Boss {(status.Boss > 0 ? Presence.BloodborneNames.Boss(status.Boss) ?? status.Boss.ToString() : "—")}");
+        }
+
         return 0;
     }
 }

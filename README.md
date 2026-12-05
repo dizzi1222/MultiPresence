@@ -9,7 +9,7 @@ This fork includes upstream through `b840362` (29 October 2026), plus Sekiro and
 
 - [Discord - MultiPresence](https://discord.gg/49vHb3qE65): the new upstream community server. The same link is available in the tray menu.
 - [Sekiro details and supported readings](Placeholders/Sekiro.md).
-- [Bloodborne detection and limitations](Placeholders/Bloodborne.md): requires bbport; does not read health, location, bosses or progression.
+- [Bloodborne detection and limitations](Placeholders/Bloodborne.md): requires bbport; on Windows it does not read health, location, bosses or progression (the Linux edition does).
 - [Linux edition](linux/README.md): a native port as an AppImage with a status window and tray icon. It reuses the Windows integrations (Steam games under Proton, Bloodborne through the native bbport); Diablo IV, Overwatch and Temtem: Swarm are Windows-only.
 - Automatic updates use releases from **dizzi1222/MultiPresence**, preserving the fork integrations. If no fork release is published, build from source with the .NET 9 SDK.
 

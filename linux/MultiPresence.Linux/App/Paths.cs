@@ -1,4 +1,5 @@
 using MultiPresence.Infrastructure;
+using System.Security.Cryptography;
 
 namespace MultiPresence.App;
 
@@ -33,8 +34,26 @@ internal static class Paths
 
         AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", Root + Path.DirectorySeparatorChar);
         Directory.SetCurrentDirectory(Root);
+        RemoveOutdatedTemplates();
         ConfigurationDefaults.CreateMissingFiles(Root);
     }
+
+    /// <summary>
+    /// Templates are only written when missing, so a default that gained states is replaced
+    /// here, and only if the player never edited it (same bytes as shipped before).
+    /// </summary>
+    private static void RemoveOutdatedTemplates()
+    {
+        var bloodborne = Path.Combine(ConfigFolder, "Bloodborne.json");
+        if (File.Exists(bloodborne) &&
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(bloodborne))) == Bloodborne100)
+        {
+            File.Delete(bloodborne);
+        }
+    }
+
+    /// <summary>The Bloodborne.json of 1.0.0, before it read the game.</summary>
+    private const string Bloodborne100 = "75202b9496f7a9779488f115e9916b0fea5e2d01d80f57752e1963dca5a926e8";
 
     private static string XdgDirectory(string variable, string fallback)
     {

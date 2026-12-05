@@ -18,7 +18,7 @@
     <LangVersion>13.0</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);MULTIPRESENCE_LINUX</DefineConstants>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- See ../../MultiPresence/MultiPresence.csproj: the readers are 'async' without awaiting. -->
     <NoWarn>$(NoWarn);CS1998</NoWarn>

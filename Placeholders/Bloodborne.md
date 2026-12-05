@@ -4,8 +4,9 @@
 |{state}|`In Game` once bbport has committed the guest image, `At Launcher` otherwise|
 
 # Current state
-Bloodborne support here only covers **detection**. There are no health, area or boss values
-yet, because no public offset table for Bloodborne exists.
+The Windows integration only covers **detection**: it does not read health, area or boss
+values yet. The [Linux edition](../linux/README.md#bloodborne) does, with its own `{area}`,
+`{boss}`, `{hp}`, `{maxhp}`, `{level}`, `{echoes}` and `{insight}` placeholders.
 
 The game runs through bbport, a shadPS4 derived host:
 

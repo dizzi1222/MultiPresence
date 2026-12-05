@@ -7,8 +7,56 @@
     "Games": {
         "Bloodborne": {
             "Default": {
+                "Details": "{area}",
+                "State": "Level {level} · HP {hp}/{maxhp} · {edition}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
+                "LargeAssetText": "Bloodborne",
+                "SmallAssetText": "{echoes} Blood Echoes · {insight} Insight",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            },
+            "Boss": {
+                "Details": "Fighting {boss}",
+                "State": "{area} · HP {hp}/{maxhp} · Level {level}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
+                "LargeAssetText": "Bloodborne",
+                "SmallAssetText": "{echoes} Blood Echoes · {insight} Insight",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            },
+            "Menu": {
                 "Details": "Bloodborne",
-                "State": "{state} · {edition}",
+                "State": "In Menus · {edition}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
+                "LargeAssetText": "Bloodborne",
+                "SmallAssetText": "Bloodborne",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            },
+            "InGame": {
+                "Details": "Bloodborne",
+                "State": "In Game · {edition}",
+                "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
+                "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
+                "LargeAssetText": "Bloodborne",
+                "SmallAssetText": "Bloodborne",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            },
+            "Launcher": {
+                "Details": "Bloodborne",
+                "State": "At Launcher · {edition}",
                 "LargeAsset": "https://cdn2.steamgriddb.com/grid/dee4ed4d1e8d368ec034d1800085cd6d.png",
                 "SmallAsset": "https://cdn2.steamgriddb.com/icon/a512a13cba4f6c460635abf0b029fd63.png",
                 "LargeAssetText": "Bloodborne",

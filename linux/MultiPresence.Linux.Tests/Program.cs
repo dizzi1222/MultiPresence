@@ -10,6 +10,7 @@ using System.IO.MemoryMappedFiles;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -191,7 +192,7 @@ await Check("PE image size and version info", () =>
     Expect(module.ModuleMemorySize == 0x7000, $"SizeOfImage read as 0x{module.ModuleMemorySize:X}");
 
     var version = PeVersionInfo.Read(typeof(PresenceController).Assembly.Location).ProductVersion;
-    Expect(version?.StartsWith("1.0.0", StringComparison.Ordinal) == true, $"version '{version}'");
+    Expect(version?.StartsWith(Updater.Current.ToString(), StringComparison.Ordinal) == true, $"version '{version}'");
     return Task.CompletedTask;
 });
 
@@ -232,6 +233,95 @@ await Check("edition from the variables or the data folder", () =>
     Expect(BB.EditionFrom(null, "/home/a/.local/share/bbport-atlas/out/boot.bin") == "atlas", "atlas folder");
     Expect(BB.EditionFrom(null, "/home/a/.local/share/bbport") == "oficial", "official folder");
     Expect(BB.EditionFrom(null, "--patches") is null, "unrelated");
+    return Task.CompletedTask;
+});
+
+// A fake game memory with the 1.09 shape: the same chain of pointers the reader follows.
+static FakeMemory Hunter(uint map, int hp, int boss)
+{
+    const ulong image = BloodborneMemory.Image;
+    var memory = new FakeMemory();
+    memory.Put(image + 0x131ef44, [0x4c, 0x8b, 0x3d, 0x2d, 0x39, 0x24, 0x04]);
+    memory.Put(image + 0x131ef59, [0x48, 0x63, 0xcb, 0x8b, 0x40, 0x08, 0x48, 0x8d, 0x0c, 0x89, 0x41, 0x89, 0x84, 0x8f, 0x5c, 0x16, 0x00, 0x00]);
+    memory.Put(image + 0x553e878, 0x1000_0000UL);   // WorldChrMan
+    memory.Put(0x1000_0060UL, 0x2000_0000UL);         // main player
+    memory.Put(image + 0x553b130, 0x3000_0000UL);   // GameDataMan
+    memory.Put(0x3000_0008UL, 0x3100_0000UL);         // local record
+    memory.Put(0x2000_03b0UL, 0x4000_0000UL);         // modules
+    memory.Put(0x4000_0020UL, 0x4100_0000UL);         // data module
+    memory.Put(0x2000_03f8UL, map);
+    memory.Put(0x4100_00f8UL, hp);
+    memory.Put(0x4100_00fcUL, 600);
+    memory.Put(0x3100_0090UL, 12);
+    memory.Put(0x3100_0094UL, 12480u);
+    memory.Put(0x3100_0084UL, 9);
+    memory.Put(image + 0x5562878, 0x5000_0000UL);   // HUD gauge
+    memory.Put(0x5000_165cUL, -1);                    // slot 0 free
+    memory.Put(0x5000_1658UL, 0);
+    memory.Put(0x5000_165cUL + 0x14, boss > 0 ? 2410800 : -1);
+    memory.Put(0x5000_1658UL + 0x14, boss);
+    return memory;
+}
+
+await Check("reads area, health and the boss bar from the 1.09 layout", () =>
+{
+    var memory = Hunter(0x18010000, 320, 500000);
+    Expect(BloodborneMemory.IsSupported(memory.Read), "1.09 not recognised");
+    var status = BloodborneMemory.Read(memory.Read) ?? throw new InvalidOperationException("nothing read");
+    Expect(status == new BloodborneStatus(0x18010000, 320, 600, 12, 12480, 9, 500000), status.ToString());
+    Expect(BloodborneMemory.Read(Hunter(0x18010000, 320, 0).Read)!.Boss == 0, "boss without a bar");
+    Expect(BloodborneMemory.Read(Hunter(0x18010000, 700, 0).Read) is null, "hp above the maximum accepted");
+    Expect(BloodborneMemory.Read(Hunter(0xffffffff, 320, 0).Read) is null, "bad map accepted");
+    Expect(BloodborneMemory.Read(new FakeMemory().Read) is null, "read without a player");
+    memory.Put(BloodborneMemory.Image + 0x131ef44, [0x90]);
+    Expect(!BloodborneMemory.IsSupported(memory.Read), "another version accepted");
+    return Task.CompletedTask;
+});
+
+await Check("card for each situation, rendered with the new templates", () =>
+{
+    var updater = new DiscordStatusUpdater("Assets/config/Bloodborne.json");
+    (string Details, string State) Render(bool inGame, bool readable, BloodborneStatus? status)
+    {
+        var card = BB.Describe(inGame, readable, status, "Hunter's Atlas");
+        return (updater.UpdateDetails("Bloodborne", card.Placeholders, card.Template),
+            updater.UpdateState("Bloodborne", card.Placeholders, card.Template));
+    }
+
+    var world = new BloodborneStatus(0x18010000, 320, 600, 12, 12480, 9, 0);
+    Expect(Render(true, true, world) == ("Central Yharnam", "Level 12 · HP 320/600 · Hunter's Atlas"), Render(true, true, world).ToString());
+    var fight = world with { Boss = 271000 };
+    Expect(Render(true, true, fight) == ("Fighting Father Gascoigne", "Central Yharnam · HP 320/600 · Level 12"), Render(true, true, fight).ToString());
+    Expect(Render(true, true, world with { Boss = 12345 }).Details == "Fighting a foe", "unknown boss");
+    Expect(Render(true, true, null) == ("Bloodborne", "In Menus · Hunter's Atlas"), "menus");
+    Expect(Render(true, false, null) == ("Bloodborne", "In Game · Hunter's Atlas"), "unreadable");
+    Expect(Render(false, false, null) == ("Bloodborne", "At Launcher · Hunter's Atlas"), "launcher");
+    Expect(BloodborneNames.Area(0x15000000) == "Hunter's Dream" && BloodborneNames.Area(0x15010000) == "Abandoned Old Workshop", "areas");
+    return Task.CompletedTask;
+});
+
+await Check("changes of place publish at once, health only every few seconds", () =>
+{
+    var throttle = new PresenceThrottle(TimeSpan.FromSeconds(5));
+    Expect(throttle.Allows("a", 0) && !throttle.Allows("a", 3000), "same place twice");
+    Expect(throttle.Allows("b", 3500), "new place held back");
+    Expect(throttle.Allows("b", 9000), "never refreshed");
+    return Task.CompletedTask;
+});
+
+await Check("the untouched 1.0.0 template is replaced, an edited one kept", () =>
+{
+    var installed = Path.Combine(Paths.ConfigFolder, "Bloodborne.json");
+    var old = File.ReadAllBytes(Path.Combine(RepositoryRoot(), "linux/MultiPresence.Linux.Tests/Fixtures/Bloodborne-1.0.0.json"));
+    File.WriteAllBytes(installed, old);
+    Paths.Prepare();
+    Expect(File.ReadAllText(installed).Contains("\"Boss\""), "old default kept");
+    var edited = old.Append((byte)' ').ToArray();
+    File.WriteAllBytes(installed, edited);
+    Paths.Prepare();
+    Expect(File.ReadAllBytes(installed).SequenceEqual(edited), "player's template replaced");
+    File.Delete(installed);
+    Paths.Prepare();
     return Task.CompletedTask;
 });
 
@@ -354,3 +444,34 @@ PresenceStatus.ClearAll();
 Directory.Delete(temporary, recursive: true);
 Console.WriteLine($"{passed} passed, {failures} failed");
 return failures == 0 ? 0 : 1;
+
+/// <summary>A sparse address space standing in for the game's.</summary>
+internal sealed class FakeMemory
+{
+    private readonly Dictionary<ulong, byte> bytes = [];
+
+    public void Put(ulong address, byte[] data)
+    {
+        for (var index = 0; index < data.Length; index++)
+        {
+            bytes[address + (ulong)index] = data[index];
+        }
+    }
+
+    public void Put<T>(ulong address, T value)
+        where T : unmanaged =>
+        Put(address, MemoryMarshal.AsBytes(new ReadOnlySpan<T>(in value)).ToArray());
+
+    public bool Read(ulong address, Span<byte> destination)
+    {
+        for (var index = 0; index < destination.Length; index++)
+        {
+            if (!bytes.TryGetValue(address + (ulong)index, out destination[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
