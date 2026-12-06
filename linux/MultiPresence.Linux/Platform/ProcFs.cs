@@ -33,6 +33,15 @@ internal static class ProcFs
     /// <summary>The name bbport answers to, launcher or game (see Presence/Bloodborne.cs).</summary>
     public const string BbportAlias = "bbport";
 
+    /// <summary>
+    /// The name GTA VI answers to: its own file name. Under VIctory xmem that is not the process
+    /// name, see <see cref="IsVictoryGame"/>.
+    /// </summary>
+    public const string GtaAlias = "game_scarlett_master";
+
+    /// <summary>The kernel counts process start times in clock ticks (USER_HZ), 100 a second.</summary>
+    private const long ClockTicksPerSecond = 100;
+
     private static readonly TimeSpan SnapshotLifetime = TimeSpan.FromMilliseconds(750);
     private static readonly Lock Sync = new();
     private static IReadOnlyList<ProcessInfo> snapshot = [];
@@ -96,8 +105,44 @@ internal static class ProcFs
             aliases.Add("Cemu");
         }
 
+        if (IsVictoryGame(name, argv))
+        {
+            aliases.Add(GtaAlias);
+        }
+
         return new ProcessInfo(pid, name, argv, started, aliases);
     }
+
+    /// <summary>
+    /// VIctory xmem runs the game as "victory.exe run &lt;folder&gt;\game_scarlett_master.exe": Wine
+    /// names the process after victory.exe (argv[0]) and the game is only an argument. Its "warm"
+    /// workers share the name without that argument, and the wrappers (systemd-inhibit, the launch
+    /// script, start.exe) carry the argument under other names, so only the game itself matches.
+    /// </summary>
+    internal static bool IsVictoryGame(string name, IReadOnlyList<string> argv) =>
+        name.Equals("victory", StringComparison.OrdinalIgnoreCase) &&
+        argv.Skip(1).Any(static argument => argument.Contains(GtaAlias, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>When a process started, from the boot time in /proc/stat; null if that cannot be read.</summary>
+    public static DateTime? StartedAt(ulong startTicks)
+    {
+        try
+        {
+            var line = File.ReadLines("/proc/stat")
+                .FirstOrDefault(static entry => entry.StartsWith("btime ", StringComparison.Ordinal));
+            return line is not null && long.TryParse(line.AsSpan("btime ".Length), out var boot)
+                ? StartedAt(startTicks, boot)
+                : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    internal static DateTime StartedAt(ulong startTicks, long bootSeconds) =>
+        DateTimeOffset.FromUnixTimeSeconds(bootSeconds).UtcDateTime
+            .AddTicks(checked((long)startTicks) * (TimeSpan.TicksPerSecond / ClockTicksPerSecond));
 
     /// <summary>
     /// The Windows process name for argv[0]. Wine keeps the path it was given, Windows style

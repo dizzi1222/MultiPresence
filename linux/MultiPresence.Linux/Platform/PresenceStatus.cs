@@ -1,4 +1,5 @@
 using DiscordRPC;
+using MultiPresence.Infrastructure;
 
 namespace MultiPresence.Platform;
 
@@ -55,6 +56,7 @@ internal static class PresenceStatus
         if (card != Card)
         {
             Card = card;
+            AppLog.Information("Presence published.", new { card.Details, card.State });
             Changed?.Invoke();
         }
     }

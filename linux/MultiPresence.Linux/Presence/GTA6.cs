@@ -1,22 +1,23 @@
+using DiscordRPC;
 using MultiPresence.Infrastructure;
 using MultiPresence.Platform;
 using MultiPresence.Runtime;
-using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 
 namespace MultiPresence.Presence;
 
 /// <summary>
-/// Grand Theft Auto VI running through VIctory-xmem on Linux.
-/// The game runs as wine64-preloader (shown as "main") with command line containing "game_scarlett_master.exe".
+/// Grand Theft Auto VI running through VIctory xmem on Linux. Wine names that process after
+/// victory.exe and the game is only an argument, so ProcFs reports it under the game's own
+/// name (<see cref="ProcFs.GtaAlias"/>): detection, the presence loop and this class all find it
+/// the same way. Looking for another name here ends the loop the moment it starts.
 /// </summary>
 public static class GTA6
 {
     private const string ConfigPath = "Assets/config/Grand Theft Auto VI.json";
-    private const string DefaultApplicationId = "1543790165286387713";
+    private const string DefaultApplicationId = "1578911335746506772";
 
-    /// <summary>Health changes often in a fight; Discord only takes a few updates a minute.</summary>
+    /// <summary>Discord only takes a few updates a minute.</summary>
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(5);
 
     private static DiscordRpcClient? discord;
@@ -29,17 +30,19 @@ public static class GTA6
         discord.Initialize();
         updater = new DiscordStatusUpdater(ConfigPath);
         throttle = new PresenceThrottle(Interval);
-        PresenceRuntime.Start(nameof(GTA6), "main", RPC);
+
+        // The timer counts the real play time, even when MultiPresence was opened after the game.
+        if (Find() is { } game && ProcFs.StartedAt(game.StartTicks) is { } started)
+        {
+            PlaceholderHelper._startTimestamp = new Timestamps(started);
+        }
+
+        PresenceRuntime.Start(nameof(GTA6), ProcFs.GtaAlias, RPC);
     }
 
     private static async Task RPC()
     {
-        var processes = ProcFs.Snapshot().Where(static p =>
-            p.Name.Equals("main", StringComparison.OrdinalIgnoreCase) &&
-            p.CommandLine.Any(static arg => arg.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase))
-        ).ToArray();
-
-        if (processes.Length == 0)
+        if (Find() is null)
         {
             discord?.Deinitialize();
             updater?.Dispose();
@@ -47,23 +50,29 @@ public static class GTA6
             return;
         }
 
-        var game = processes.First();
-        var card = Describe(game.Pid);
+        var card = Describe();
         if (throttle.Allows(card.Key, Environment.TickCount64))
         {
             PlaceholderHelper.UpdateDiscordStatus(discord, updater, "Grand Theft Auto VI", card.Placeholders, card.Template);
         }
     }
 
-    private static (string Template, Dictionary<string, object> Placeholders, string Key) Describe(int pid)
+    private static ProcessInfo? Find() =>
+        ProcFs.Snapshot().FirstOrDefault(static process => process.Matches(ProcFs.GtaAlias));
+
+    /// <summary>
+    /// Nothing reads the game's memory yet, so the card only says what is known: it is running,
+    /// and through what. The template (Assets/Config) can use any of these placeholders.
+    /// </summary>
+    private static (string Template, Dictionary<string, object> Placeholders, string Key) Describe()
     {
         var values = new Dictionary<string, object>
         {
             ["edition"] = "VIctory xmem",
-            ["state"] = "In Game"
+            ["state"] = "In Game · VIctory xmem"
         };
 
-        return ("Default", values, $"Default|VIctory xmem");
+        return ("Default", values, "Default");
     }
 
     private static string? ReadSetting(string property)

@@ -35,33 +35,15 @@ internal sealed class PresenceController : IDisposable
     /// <summary>Linux-native detection: GTA VI (VIctory xmem) + Bloodborne (bbport).</summary>
     internal static DetectedGame? Detect()
     {
-        // Invalidate cache to get fresh process list
+        // A fresh process table: the game may have started since the last look.
         ProcFs.Invalidate();
-        Console.WriteLine($"[DEBUG] Detect() called, snapshot size={ProcFs.Snapshot().Count}");
-        
-        // GTA VI via VIctory-xmem: the actual game process is wine64-preloader (argv[0] = victory.exe)
-        // with command line containing BOTH "victory.exe" AND "game_scarlett_master.exe"
-        // The parent systemd-inhibit also has victory.exe in cmdline but its name is "systemd-inhibit"
-        foreach (var process in ProcFs.Snapshot())
+
+        // GTA VI under VIctory xmem (or started directly): ProcFs answers to the game's own name for
+        // the one process that runs it, the same lookup the presence loop uses. The wrappers around it
+        // and any shell that merely mentions the game do not match.
+        if (ProcFs.Snapshot().FirstOrDefault(static process => process.Matches(ProcFs.GtaAlias)) is { } gta)
         {
-            try
-            {
-                var cmdline = GetCommandLine(process.Pid);
-                var exeName = GetExeName(process.Pid);
-                Console.WriteLine($"[DEBUG] GTA check: pid={process.Pid}, procfs name='{process.Name}', exeName='{exeName}', has victory={cmdline?.Contains("victory.exe", StringComparison.OrdinalIgnoreCase)}, has game_scarlett={cmdline?.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase)}");
-                if (!string.IsNullOrEmpty(cmdline) &&
-                    cmdline.Contains("victory.exe", StringComparison.OrdinalIgnoreCase) &&
-                    cmdline.Contains("game_scarlett_master", StringComparison.OrdinalIgnoreCase) &&
-                    exeName.Equals("victory", StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine($"[DEBUG] Detected GTA VI: pid={process.Pid}, exeName='{exeName}'");
-                    return new DetectedGame("Grand Theft Auto VI", "game_scarlett_master", process.Pid);
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[DEBUG] Error checking GTA VI process {process.Pid}: {ex.Message}");
-            }
+            return new DetectedGame("Grand Theft Auto VI", ProcFs.GtaAlias, gta.Pid);
         }
 
         // Bloodborne on Linux (bbport): launcher is python3 running bbport_launcher.py
@@ -123,50 +105,9 @@ internal sealed class PresenceController : IDisposable
         }
     }
 
-    /// <summary>Reads the first argument (argv[0]) from /proc/<pid>/cmdline and extracts the executable name.</summary>
-    private static string GetExeName(int pid)
-    {
-        try
-        {
-            var path = $"/proc/{pid}/cmdline";
-            if (!File.Exists(path))
-            {
-                return string.Empty;
-            }
-
-            var bytes = File.ReadAllBytes(path);
-            if (bytes.Length == 0)
-            {
-                return string.Empty;
-            }
-
-            // First null-separated argument is argv[0]
-            var firstNull = Array.IndexOf(bytes, (byte)0);
-            var argv0 = firstNull >= 0 
-                ? Encoding.UTF8.GetString(bytes, 0, firstNull)
-                : Encoding.UTF8.GetString(bytes);
-
-            if (string.IsNullOrEmpty(argv0))
-            {
-                return string.Empty;
-            }
-
-            // Extract executable name from path (Windows or Unix style)
-            var start = argv0.LastIndexOfAny(new[] { '/', '\\' }) + 1;
-            var name = argv0[start..];
-            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
-        }
-        catch
-        {
-            return string.Empty;
-        }
-    }
-
     internal async Task TickAsync()
     {
-        Console.WriteLine($"[DEBUG] TickAsync called");
         var detected = Detect();
-        Console.WriteLine($"[DEBUG] Detect returned: {detected?.GameName ?? "null"}");
         Update(detected);
         if (detected is null)
         {

@@ -105,6 +105,22 @@ static void Stop(System.Diagnostics.Process child)
     ProcFs.Invalidate();
 }
 
+// A stand-in for VIctory xmem: Wine names the process after victory.exe (argv[0]) and the game
+// is only an argument. "tail -f" stays alive and ignores the file that does not exist.
+System.Diagnostics.Process SpawnVictory()
+{
+    var start = new System.Diagnostics.ProcessStartInfo("/bin/bash");
+    start.ArgumentList.Add("-c");
+    start.ArgumentList.Add("exec -a \"$0\" tail -f /dev/null \"$1\" >/dev/null 2>&1");
+    start.ArgumentList.Add(@"Z:\Fake Games\VIctory xmem\release\victory.exe");
+    start.ArgumentList.Add(@"Z:\Fake Games\GTA6\game_scarlett_master.exe");
+    var child = System.Diagnostics.Process.Start(start)!;
+    children.Add(child);
+    Thread.Sleep(300);
+    ProcFs.Invalidate();
+    return child;
+}
+
 static string RepositoryRoot([CallerFilePath] string source = "") =>
     Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", ".."));
 
@@ -118,6 +134,29 @@ await Check("process names follow Windows", () =>
     Expect(ProcFs.NameFor("bin/bb-probe") == "bb-probe", "native");
     var region = ProcFs.ParseRegion("7ff600000000-7ff600001000 r-xp 00000000 08:01 12  /a b/Game.exe")!.Value;
     Expect(region.Path == "/a b/Game.exe" && region.Executable && region.Start == 0x7ff600000000, "maps line");
+    return Task.CompletedTask;
+});
+
+await Check("VIctory xmem: only the process that runs the game answers to its name", () =>
+{
+    const string victory = @"Z:\games\VIctory\release\victory.exe";
+    const string game = @"Z:\games\GTA6\game_scarlett_master.exe";
+    static bool Answers(params string[] argv) => ProcFs.IsVictoryGame(ProcFs.NameFor(argv[0]), argv);
+    Expect(Answers(victory, "run", game, "--execute", "--console", "series-x"), "the game process");
+    Expect(!Answers(victory, "warm", "--these", "83799,78411"), "warm worker: same name, no game");
+    Expect(!Answers("start.exe", "/exec", victory, "run", game), "start.exe wrapper");
+    Expect(!Answers("systemd-inhibit", "--what=sleep:idle", "--", victory, "run", game), "inhibitor wrapper");
+    Expect(!Answers("bash", "-c", "pgrep -af game_scarlett_master"), "a shell that only mentions the game");
+    return Task.CompletedTask;
+});
+
+await Check("a process start time is the boot time plus its clock ticks", () =>
+{
+    var boot = new DateTimeOffset(2026, 12, 5, 10, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+    Expect(ProcFs.StartedAt(360_050, boot) == new DateTime(2026, 12, 5, 11, 0, 0, 500, DateTimeKind.Utc), "100 ticks a second");
+    Expect(ProcFs.TryStat(Environment.ProcessId, out _, out var ticks), "own stat unreadable");
+    var own = System.Diagnostics.Process.GetCurrentProcess().StartTime.ToUniversalTime();
+    Expect(ProcFs.StartedAt(ticks) is { } started && Math.Abs((started - own).TotalSeconds) < 3, "start time of this very process");
     return Task.CompletedTask;
 });
 
@@ -356,6 +395,38 @@ if (alreadyRunning is null)
         Expect(controller.Game?.GameName == "Bloodborne" && !PresenceRuntime.HasActiveLoops && discord.States.Count == 0, "published anyway");
         controller.SetBlocked("Bloodborne", false);
         Stop(game);
+    });
+
+    await Check("GTA VI under VIctory xmem: detected, kept publishing while it runs, card taken down on exit", async () =>
+    {
+        // Polling fast, so a loop that dies at once cannot hide inside the wait below.
+        var interval = PresenceRuntime.PollInterval;
+        PresenceRuntime.PollInterval = TimeSpan.FromMilliseconds(250);
+        System.Diagnostics.Process? game = null;
+        try
+        {
+            using var discord = new FakeDiscord(runtime);
+            using var controller = new PresenceController(static _ => { });
+            game = SpawnVictory();
+            await controller.TickAsync();
+            Expect(controller.Game?.GameName == "Grand Theft Auto VI", controller.Game?.GameName ?? "nothing detected");
+            await Until(() => discord.States.Any(static state => state is not null), "nothing published");
+            await Task.Delay(2000);
+            Expect(PresenceRuntime.HasActiveLoops && PresenceStatus.Card is not null, "the loop stopped while the game was running");
+            Expect(discord.States.Contains("In Game · VIctory xmem"), "states: " + string.Join(" | ", discord.States));
+            Expect(discord.States.All(static state => state?.Contains('{') != true), "placeholder left unfilled: " + string.Join(" | ", discord.States));
+            Stop(game);
+            await Until(() => !PresenceRuntime.HasActiveLoops && PresenceStatus.Card is null, "card not taken down after exit");
+        }
+        finally
+        {
+            PresenceRuntime.PollInterval = interval;
+            if (game is { HasExited: false })
+            {
+                // A failed check must not leave the stand-in for the next one to detect.
+                Stop(game);
+            }
+        }
     });
 
     await Check("detects a Steam game by its .exe, and not Elden Ring under anti-cheat", () =>
