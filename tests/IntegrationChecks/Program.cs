@@ -11,7 +11,7 @@ try
 {
     var registry = assembly.GetType("MultiPresence.Runtime.GameIntegrationRegistry", throwOnError: true)!;
     var supported = (IReadOnlyCollection<string>)registry.GetProperty("SupportedGames")!.GetValue(null)!;
-    string[] games = ["Cryo", "Disney Dreamlight Valley", "Kingdom Hearts 0.2 Birth by Sleep",
+    string[] games = ["Azur Promilia (JP)", "Cryo", "Disney Dreamlight Valley", "Kingdom Hearts 0.2 Birth by Sleep",
         "Legacy of Kain Soul Reaver 1", "Legacy of Kain Soul Reaver 2", "Minecraft Dungeons II",
         "Phasmophobia", "PokeOne", "Resident Evil Requiem", "Shadow Generations", "Vampire Crawlers",
         "Sekiro", "Bloodborne"];
@@ -34,7 +34,7 @@ try
     defaults.Invoke(null, [scratch]);
     Require(File.ReadAllText(customFile) == customized, "Startup overwrote a user's configuration.");
     Require(File.Exists(Path.Combine(configDirectory, "Cryo.json")), "Startup did not restore a missing template.");
-    Console.WriteLine("PASS: 13 integrations, embedded templates, missing-file creation and customization preservation.");
+    Console.WriteLine("PASS: 14 integrations, embedded templates, missing-file creation and customization preservation.");
 
     var manifestPath = Path.Combine(root, "MultiPresence", "Artwork", "sources.json");
     using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));

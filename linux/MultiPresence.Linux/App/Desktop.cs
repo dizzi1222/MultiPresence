@@ -189,16 +189,59 @@ internal static class Desktop
         return quoted.Append('"').ToString().Replace("%", "%%");
     }
 
-    /// <summary>Rewrites an entry, keeping NoDisplay=true or Hidden=true the player added.</summary>
+    /// <summary>
+    /// Rewrites an entry. What the player set survives: NoDisplay=true and Hidden=true, and the desktop
+    /// actions they added (Actions= and each [Desktop Action] group). The rest is generated.
+    /// </summary>
     internal static void WriteEntry(string path, string content)
     {
-        var kept = File.Exists(path)
-            ? File.ReadAllLines(path).Where(static line =>
-                line.Trim().Equals("NoDisplay=true", StringComparison.OrdinalIgnoreCase) ||
-                line.Trim().Equals("Hidden=true", StringComparison.OrdinalIgnoreCase)).ToArray()
-            : [];
+        var (entry, actions) = PlayerLines(File.Exists(path) ? File.ReadAllLines(path) : []);
+        var text = content + string.Concat(entry.Select(static line => line + "\n"));
+        if (actions.Count > 0)
+        {
+            text += "\n" + string.Concat(actions.Select(static line => line + "\n"));
+        }
+
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content + string.Concat(kept.Select(static line => line + "\n")));
+        File.WriteAllText(path, text);
+    }
+
+    /// <summary>
+    /// The lines of an existing entry that the player set: NoDisplay=true, Hidden=true and Actions= from
+    /// [Desktop Entry], and every line of each [Desktop Action] group, its header included.
+    /// </summary>
+    internal static (List<string> Entry, List<string> Actions) PlayerLines(IEnumerable<string> lines)
+    {
+        var entry = new List<string>();
+        var actions = new List<string>();
+        var group = string.Empty;
+        foreach (var raw in lines)
+        {
+            var line = raw.Trim();
+            if (line.StartsWith('['))
+            {
+                group = line;
+                if (line.StartsWith("[Desktop Action ", StringComparison.Ordinal))
+                {
+                    actions.Add(line);
+                }
+            }
+            else if (group == "[Desktop Entry]")
+            {
+                if (line.Equals("NoDisplay=true", StringComparison.OrdinalIgnoreCase) ||
+                    line.Equals("Hidden=true", StringComparison.OrdinalIgnoreCase) ||
+                    line.StartsWith("Actions=", StringComparison.OrdinalIgnoreCase))
+                {
+                    entry.Add(line);
+                }
+            }
+            else if (group.StartsWith("[Desktop Action ", StringComparison.Ordinal) && line.Length > 0)
+            {
+                actions.Add(line);
+            }
+        }
+
+        return (entry, actions);
     }
 
     private static bool SameContent(string first, string second)

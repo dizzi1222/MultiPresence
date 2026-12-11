@@ -1,0 +1,19 @@
+{
+    "AppId": "1520631296332927078",
+    "Games": {
+        "Azur Promilia (JP)": {
+            "Default": {
+                "Details": "Azur Promilia (JP)",
+                "State": "In Game",
+                "LargeAsset": "azurprom",
+                "SmallAsset": "",
+                "LargeAssetText": "Azur Promilia (JP)",
+                "SmallAssetText": "",
+                "Button1Text": "",
+                "Button1URL": "",
+                "Button2Text": "",
+                "Button2URL": ""
+            }
+        }
+    }
+}

@@ -9,6 +9,7 @@ public static partial class GameDetector
 {
     private static readonly IReadOnlyList<(string ProcessName, string GameName)> GameProcessMap =
     [
+        ("AzurPromiliaJP", "Azur Promilia (JP)"),
         ("BorderlandsGOTY", "Borderlands 1"),
         ("Borderlands2", "Borderlands 2"),
         ("CrashBandicoot4", "Crash Bandicoot 4: It's About Time"),

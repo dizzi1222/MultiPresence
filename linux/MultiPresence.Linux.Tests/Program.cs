@@ -121,6 +121,29 @@ System.Diagnostics.Process SpawnVictory()
     return child;
 }
 
+// A stand-in for the Nadare launch of Azur Promilia (JP): Wine names the process after the Windows
+// path it was started with, and that path has spaces. "tail" only keeps the process alive.
+System.Diagnostics.Process SpawnAzurPromilia()
+{
+    var start = new System.Diagnostics.ProcessStartInfo("/bin/bash");
+    start.ArgumentList.Add("-c");
+    start.ArgumentList.Add("exec -a \"$0\" tail -f /dev/null >/dev/null 2>&1");
+    start.ArgumentList.Add(@"S:\Nadare\Azur Promilia (JP)\install\AzurPromiliaJP.exe");
+    var child = System.Diagnostics.Process.Start(start)!;
+    children.Add(child);
+    Thread.Sleep(300);
+    ProcFs.Invalidate();
+    return child;
+}
+
+// Sets the AppId of the Azur Promilia (JP) template in the data folder, as the player does by hand.
+static void SetAzurAppId(string appId)
+{
+    Paths.Prepare();
+    var config = Path.Combine(Paths.ConfigFolder, "Azur Promilia (JP).json");
+    File.WriteAllText(config, Regex.Replace(File.ReadAllText(config), "\"AppId\": \"[^\"]*\"", $"\"AppId\": \"{appId}\""));
+}
+
 static string RepositoryRoot([CallerFilePath] string source = "") =>
     Path.GetFullPath(Path.Combine(Path.GetDirectoryName(source)!, "..", ".."));
 
@@ -130,6 +153,7 @@ Paths.Prepare();
 await Check("process names follow Windows", () =>
 {
     Expect(ProcFs.NameFor(@"C:\Games\KINGDOM HEARTS III.exe") == "KINGDOM HEARTS III", "Windows path");
+    Expect(ProcFs.NameFor(@"S:\Nadare\Azur Promilia (JP)\install\AzurPromiliaJP.exe") == "AzurPromiliaJP", "Windows path with spaces");
     Expect(ProcFs.NameFor("/games/Sekiro/sekiro.exe") == "sekiro", "Unix path");
     Expect(ProcFs.NameFor("bin/bb-probe") == "bb-probe", "native");
     var region = ProcFs.ParseRegion("7ff600000000-7ff600001000 r-xp 00000000 08:01 12  /a b/Game.exe")!.Value;
@@ -429,6 +453,56 @@ if (alreadyRunning is null)
         }
     });
 
+    await Check("Azur Promilia (JP) under Nadare: detected, nothing published without an AppId", async () =>
+    {
+        SetAzurAppId("");
+        using var discord = new FakeDiscord(runtime);
+        using var controller = new PresenceController(static _ => { });
+        var game = SpawnAzurPromilia();
+        try
+        {
+            await controller.TickAsync();
+            Expect(controller.Game?.GameName == "Azur Promilia (JP)", controller.Game?.GameName ?? "nothing detected");
+            await Task.Delay(500);
+            Expect(!PresenceRuntime.HasActiveLoops && discord.States.Count == 0, "published without an AppId");
+        }
+        finally
+        {
+            if (!game.HasExited)
+            {
+                Stop(game);
+            }
+        }
+    });
+
+    await Check("Azur Promilia (JP) with an AppId: publishes 'In Game', card taken down on exit", async () =>
+    {
+        // The AppId the player sets in the data folder; this check uses a stand-in value.
+        SetAzurAppId("1562392149192871977");
+        var config = Path.Combine(Paths.ConfigFolder, "Azur Promilia (JP).json");
+        using var discord = new FakeDiscord(runtime);
+        using var controller = new PresenceController(static _ => { });
+        var game = SpawnAzurPromilia();
+        try
+        {
+            await controller.TickAsync();
+            Expect(controller.Game?.GameName == "Azur Promilia (JP)", controller.Game?.GameName ?? "nothing detected");
+            await Until(() => discord.States.Contains("In Game"), "states: " + string.Join(" | ", discord.States));
+            Stop(game);
+            await Until(() => !PresenceRuntime.HasActiveLoops && PresenceStatus.Card is null, "card not taken down after exit");
+        }
+        finally
+        {
+            if (!game.HasExited)
+            {
+                Stop(game);
+            }
+
+            File.Delete(config);
+            Paths.Prepare();
+        }
+    });
+
     await Check("detects a Steam game by its .exe, and not Elden Ring under anti-cheat", () =>
     {
         var elden = Spawn("eldenring.exe");
@@ -481,6 +555,16 @@ await Check("menu entries keep what the player hid", () =>
     Desktop.WriteEntry(path, "[Desktop Entry]\nName=New\n");
     Expect(File.ReadAllText(path) == "[Desktop Entry]\nName=New\nNoDisplay=true\n", File.ReadAllText(path));
     Expect(Desktop.Quote("/a b/$x") == "\"/a b/\\$x\"", Desktop.Quote("/a b/$x"));
+    return Task.CompletedTask;
+});
+
+await Check("menu entries keep the desktop actions the player added", () =>
+{
+    var path = Path.Combine(temporary, "actions.desktop");
+    File.WriteAllText(path, "[Desktop Entry]\nName=Old\nActions=Game;\n\n[Desktop Action Game]\nName=Game\nExec=game\nNoDisplay=true\n");
+    Desktop.WriteEntry(path, "[Desktop Entry]\nName=New\n");
+    var expected = "[Desktop Entry]\nName=New\nActions=Game;\n\n[Desktop Action Game]\nName=Game\nExec=game\nNoDisplay=true\n";
+    Expect(File.ReadAllText(path) == expected, File.ReadAllText(path));
     return Task.CompletedTask;
 });
 

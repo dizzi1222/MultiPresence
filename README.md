@@ -103,6 +103,7 @@ Default templates are included in the executable. Release archives do not contai
 
 | Game                                        | Platform                                                                                                                         | Notes                                |
 |---------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------|--------------------------------------|
+| Azur Promilia (JP) | Nadare (Wine/Proton) | Launched with Nadare |
 | Bloodborne | shadPS4 / bbport | [Detection limits](Placeholders/Bloodborne.md) |
 | Borderlands GOTY Enhanced                   | [Steam](https://store.steampowered.com/app/729040/Borderlands_Game_of_the_Year_Enhanced/)                                        |                                      |
 | Borderlands 2                               | [Steam](https://store.steampowered.com/app/49520/Borderlands_2/)                                                                 |                                      |
